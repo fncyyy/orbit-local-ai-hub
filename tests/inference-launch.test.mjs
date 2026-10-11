@@ -39,6 +39,8 @@ test("preserves loopback, all-interface and Tailscale binds without widening an 
   assert.equal(publicLaunchConfig({ ...local, args: ["--host", "127.0.0.1"] }).host, "127.0.0.1");
   assert.equal(publicLaunchConfig({ ...current, args: ["--host", "0.0.0.0"] }).host, "0.0.0.0");
   assert.equal(publicLaunchConfig({ ...local, args: [] }).host, "127.0.0.1");
+  // Launch files written before the host field existed keep their args-only bind across an update.
+  assert.equal(createLlamaLaunchConfig(base, { ...local, args: ["--host", "0.0.0.0"] }, 1234).host, "0.0.0.0");
   assert.equal(createLlamaLaunchConfig({ ...base, host: "100.101.102.103" }, current, 1234).host, "100.101.102.103");
   assert.throws(() => createLlamaLaunchConfig({ ...base, host: "192.168.1.20" }, current, 1234), /Tailscale IPv4/);
 });

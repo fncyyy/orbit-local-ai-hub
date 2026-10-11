@@ -96,21 +96,27 @@ test("route handlers read changed configuration and recovery flags at the point 
   await recording({ method: "GET" }, response, url("/api/config/recording"));
   assert.equal(JSON.parse(response.body).telemetry, true);
 
-  let recovering = false; let launchPending = false;
+  let recovering = false; let launchPending = false; let gatewayBusy = false;
   const handler = createInferenceHandler({
     getStartupRecovery: () => recovering, getLaunchPending: () => launchPending,
-    gpuScheduler: idleRunner, inferenceGateway: idleRunner, inferenceChecks: idleRunner,
+    gpuScheduler: idleRunner, inferenceGateway: { ...idleRunner, busy: () => gatewayBusy }, inferenceChecks: idleRunner,
     settingsRestore: idleRunner, launchJobs: idleRunner, benchmarkRunner: idleRunner,
     tuningRunner: idleRunner, shootoutRunner: idleRunner, judgeRunner: idleRunner,
     selectInferenceService: async () => ({ id: "fixture" }),
   });
-  const request = () => ({ method: "POST", async *[Symbol.asyncIterator]() { /* Empty body remains valid. */ } });
+  const request = (body) => ({
+    method: "POST",
+    async *[Symbol.asyncIterator]() { if (body) yield Buffer.from(JSON.stringify(body)); },
+  });
   const activeUrl = url("/api/inference/active");
   assert.equal(await handler(request(), response, activeUrl), true);
-  recovering = true;
-  await assert.rejects(handler(request(), response, activeUrl), { status: 409, message: "Wait for active inference work to finish before switching stacks" });
+  gatewayBusy = true;
+  await assert.rejects(handler(request(), response, activeUrl), { status: 409, code: "inference_busy" });
+  assert.equal(await handler(request({ force: true }), response, activeUrl), true);
+  gatewayBusy = false; recovering = true;
+  await assert.rejects(handler(request({ force: true }), response, activeUrl), { status: 409, message: "Wait for the current launch or restore to finish before switching stacks" });
   recovering = false; launchPending = true;
-  await assert.rejects(handler(request(), response, activeUrl), { status: 409 });
+  await assert.rejects(handler(request({ force: true }), response, activeUrl), { status: 409 });
 });
 
 test("service routes publish launchPending during actions and clear it after failures", async () => {

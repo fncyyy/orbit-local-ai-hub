@@ -123,21 +123,25 @@ export const createInferenceHandler =
     }
     if (request.method === "POST" && url.pathname === "/api/inference/active") {
       const body = await readJsonBody(request);
-      if (
-        getStartupRecovery() ||
-        gpuScheduler.busy() ||
-        inferenceGateway.busy() ||
-        inferenceChecks.current() ||
-        settingsRestore.busy() ||
-        getLaunchPending() ||
-        launchJobs.current() ||
-        benchmarkRunner.current() ||
-        tuningRunner.current() ||
-        shootoutRunner.current() ||
-        judgeRunner.current()
-      )
-        throw Object.assign(new Error("Wait for active inference work to finish before switching stacks"), {
+      // Switching only moves the active-stack pointer; a running server keeps serving. Launches, recovery
+      // and restores write to the active stack, so they always block. Other work can be overridden.
+      if (getStartupRecovery() || settingsRestore.busy() || getLaunchPending() || launchJobs.current())
+        throw Object.assign(new Error("Wait for the current launch or restore to finish before switching stacks"), {
           status: 409,
+        });
+      if (
+        body.force !== true &&
+        (gpuScheduler.busy() ||
+          inferenceGateway.busy() ||
+          inferenceChecks.current() ||
+          benchmarkRunner.current() ||
+          tuningRunner.current() ||
+          shootoutRunner.current() ||
+          judgeRunner.current())
+      )
+        throw Object.assign(new Error("Inference work is in progress on the current stack"), {
+          status: 409,
+          code: "inference_busy",
         });
       const service = await selectInferenceService(String(body.serviceId ?? ""));
       return json(response, 200, { activeId: service.id });

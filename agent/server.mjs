@@ -1948,7 +1948,12 @@ const server = createServer({ requireHostHeader: false }, async (request, respon
     } else proxyUi(request, response);
   } catch (error) {
     console.error(error);
-    if (!response.headersSent) json(response, error.status ?? 500, { error: error.message ?? "Internal server error" });
+    if (!response.headersSent)
+      json(response, error.status ?? 500, {
+        error: error.message ?? "Internal server error",
+        // Only deliberate HTTP errors carry a client-facing code; errno codes stay server-side.
+        ...(error.status && typeof error.code === "string" ? { code: error.code } : {}),
+      });
     else response.end();
   }
 });

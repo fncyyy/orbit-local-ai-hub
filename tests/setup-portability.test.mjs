@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import {
   initializeSetup,
@@ -306,6 +306,28 @@ test("systemd shell launcher execs the model with the same PID and exact argv", 
   const value = JSON.parse(stdout);
   assert.equal(value.pid, child.pid);
   assert.deepEqual(value.args, args.slice(1));
+});
+
+test("units rendered before ORBIT_NODE_PATH still launch through jq when Node is not on PATH", async (t) => {
+  const { root, directory } = await fixture(t);
+  const bin = join(directory, "bin");
+  await mkdir(bin);
+  for (const tool of ["jq", "dirname"]) {
+    const found = execFileSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim();
+    if (!found) return t.skip(`${tool} is unavailable`);
+    await symlink(found, join(bin, tool));
+  }
+  const executableScript = join(directory, "argv fixture.sh");
+  await writeFile(executableScript, '#!/bin/bash\nprintf "%s|" "$PWD" "$@"\n', { mode: 0o755 });
+  const args = ["path with spaces", "", "$HOME", "$(touch forbidden)"];
+  const pathname = join(directory, "legacy launcher.json");
+  await writeFile(pathname, JSON.stringify({ executable: executableScript, workingDirectory: root, args }));
+  const env = { ...process.env };
+  delete env.ORBIT_NODE_PATH;
+  const result = await run("/bin/bash", [join(projectRoot, "scripts/launch-llama-from-config.sh"), pathname], {
+    env: { ...env, PATH: bin },
+  });
+  assert.equal(result.stdout, [root, ...args].join("|") + "|");
 });
 
 test("shell launcher does not execute anything after JSON validation fails", async (t) => {

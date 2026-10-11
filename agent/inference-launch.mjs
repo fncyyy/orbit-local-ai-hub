@@ -114,7 +114,8 @@ export function createLlamaLaunchConfig(body, current, port) {
   const threads = integer(body.threads, "CPU threads", 1, 256);
   const batch = integer(body.batch, "Batch size", 32, 8192);
   const microBatch = integer(body.microBatch, "Micro-batch size", 1, batch);
-  const host = launchHost(body.host ?? current.host ?? "127.0.0.1");
+  // Older launch files carry the bind address only in args; inherit it so an update keeps the same exposure.
+  const host = launchHost(body.host ?? configuredHost(current ?? {}));
   let extraArgs = Array.isArray(body.extraArgs) ? body.extraArgs.map(String) : parseLaunchArguments(body.extra);
   const legacy = launchCapabilities({ args: [...(body.args ?? []), ...extraArgs] });
   const parallel = integer(body.parallel ?? legacy.slots, "Parallel slots", 1, 8);
@@ -186,12 +187,15 @@ export function quoteLaunchArgument(value) {
   return /^[A-Za-z0-9_./:=+,-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 }
 
-export function publicLaunchConfig(value) {
+function configuredHost(value) {
   const hostIndex = Array.isArray(value.args) ? value.args.indexOf("--host") : -1;
-  const host = value.host ?? (hostIndex >= 0 ? value.args[hostIndex + 1] : "127.0.0.1");
+  return value.host ?? (hostIndex >= 0 ? value.args[hostIndex + 1] : "127.0.0.1");
+}
+
+export function publicLaunchConfig(value) {
   return {
     ...value,
-    host,
+    host: configuredHost(value),
     parallel: launchCapabilities(value).slots,
     embeddings: launchCapabilities(value).embeddings,
     extraArgs: stripCapabilityArguments(value.extraArgs),

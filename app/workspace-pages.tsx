@@ -1004,8 +1004,23 @@ function Inference({
   }, [backendConnected, hasInferenceService, notify, applying, serviceId]);
   const switchStack = async (id: string) => {
     if (id === serviceId || applying) return;
+    const select = (force: boolean) =>
+      orbitRequest("/api/inference/active", { method: "POST", body: JSON.stringify({ serviceId: id, force }) });
     try {
-      await orbitRequest("/api/inference/active", { method: "POST", body: JSON.stringify({ serviceId: id }) });
+      try {
+        await select(false);
+      } catch (error) {
+        if ((error as { code?: string }).code !== "inference_busy") throw error;
+        const ok = await confirmAction({
+          title: "Switch stacks during inference?",
+          detail:
+            "Inference work is still running on the current stack. Switching won't stop it, but later launch, restart and stop actions will target the new stack.",
+          label: "Switch anyway",
+          tone: "danger",
+        });
+        if (!ok) return;
+        await select(true);
+      }
       setStackId(id);
       window.localStorage.removeItem("orbit-selected-model");
       notify(`Launch settings now follow ${stacks.find((item) => item.id === id)?.group ?? id}`);

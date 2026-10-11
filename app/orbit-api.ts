@@ -259,10 +259,13 @@ export async function orbitRequest<T>(path: string, init?: RequestInit): Promise
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok)
-    throw new Error(
-      typeof body.error === "string"
-        ? body.error
-        : (body.error?.message ?? `Orbit backend returned ${response.status}`),
+    throw Object.assign(
+      new Error(
+        typeof body.error === "string"
+          ? body.error
+          : (body.error?.message ?? `Orbit backend returned ${response.status}`),
+      ),
+      { status: response.status, code: typeof body.code === "string" ? body.code : undefined },
     );
   return body as T;
 }
