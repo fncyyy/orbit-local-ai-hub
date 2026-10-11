@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#172529" />
+    <title>Orbit / Design studies</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23172529'/%3E%3Cellipse cx='20' cy='20' rx='13' ry='7' fill='none' stroke='%239dd1c5' stroke-width='2' transform='rotate(-35 20 20)'/%3E%3Ccircle cx='20' cy='20' r='3' fill='%239dd1c5'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./preview.js"></script>
+  </head>
+  <body data-concept="relay" data-mode="dark">
+    <header class="design-bar">
+      <div class="design-label"><b>Orbit</b><span>Design studies</span></div>
+      <nav class="concept-picker" aria-label="Design concept">
+        <button data-concept="relay" aria-pressed="true"><i class="swatch relay"></i>Relay</button>
+        <button data-concept="workbench" aria-pressed="false"><i class="swatch workbench"></i>Workbench</button>
+        <button data-concept="session" aria-pressed="false"><i class="swatch session"></i>Session</button>
+      </nav>
+      <div class="design-controls"><span class="preview-note"><span class="sample-source">Illustrative data <span>/</span></span>Preview only</span><button id="appearance" class="appearance" aria-label="Switch to light mode"></button></div>
+    </header>
+    <div id="app"></div>
+    <dialog id="configuration" aria-labelledby="config-title"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

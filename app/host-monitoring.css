@@ -1,0 +1,191 @@
+.history-range {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 145px;
+}
+.history-range select,
+.notification-settings input[type="password"],
+.notification-settings input[type="number"] {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 9px;
+  min-width: 0;
+}
+.resource-history-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 32px;
+  margin: 24px 0;
+}
+.resource-history-grid figure {
+  position: relative;
+  margin: 0;
+  padding-left: 44px;
+}
+.resource-history-grid figcaption {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 16px;
+}
+.resource-history-grid figcaption span,
+.history-axis,
+.history-caption,
+.history-scale {
+  color: var(--muted);
+  font-size: 11px;
+}
+.resource-history-grid svg {
+  display: block;
+  width: 100%;
+  height: 100px;
+  overflow: visible;
+  border-bottom: 1px solid var(--line);
+}
+.resource-history-grid path {
+  fill: none;
+  stroke: var(--session-accent, var(--violet));
+  vector-effect: non-scaling-stroke;
+}
+.history-average {
+  stroke-width: 1.7;
+}
+.history-bound {
+  stroke-width: 1;
+  opacity: 0.3;
+}
+.history-point {
+  fill: var(--session-accent, var(--violet));
+}
+.history-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+}
+.history-axis time:last-child {
+  text-align: right;
+}
+.history-scale {
+  position: absolute;
+  left: 0;
+  top: 58px;
+  height: 102px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.history-events {
+  border-top: 1px solid var(--line);
+  padding: 15px 0;
+}
+.history-events svg {
+  display: block;
+  width: 100%;
+  height: 25px;
+}
+.history-events line {
+  stroke: var(--line);
+}
+.history-events .history-event-mark {
+  stroke: var(--session-accent, var(--violet));
+}
+.history-data > div {
+  overflow-x: auto;
+  max-height: 320px;
+}
+.history-data table {
+  border-collapse: collapse;
+  font-size: 12px;
+  width: 100%;
+}
+.history-data th,
+.history-data td {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+  white-space: nowrap;
+}
+.history-data caption {
+  text-align: left;
+  padding: 12px 0;
+  color: var(--muted);
+}
+.notification-settings fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 18px 0;
+  padding: 14px 0 0;
+  min-width: 0;
+}
+.notification-settings legend {
+  padding-right: 12px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.notification-destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+.notification-destination label {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+}
+.notification-destination span {
+  width: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+.notification-event-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.notification-event-grid label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.notification-settings input[type="checkbox"] {
+  accent-color: var(--session-accent, var(--violet));
+}
+.notification-thresholds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-top: 22px;
+}
+.notification-thresholds label {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+.notification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.notification-status {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 10px;
+}
+@media (max-width: 650px) {
+  .resource-history-grid,
+  .notification-event-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #resource-history header {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+}

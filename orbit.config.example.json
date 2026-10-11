@@ -1,0 +1,29 @@
+{
+  "uiTarget": "http://127.0.0.1:3000",
+  "modelDirectories": [],
+  "inference": {
+    "chatUrl": "http://127.0.0.1:8080/v1/chat/completions",
+    "timeoutMs": 300000
+  },
+  "services": [
+    {
+      "id": "llama-cpp",
+      "name": "Llama.cpp Server",
+      "type": "Inference",
+      "group": "AI Stack",
+      "port": 8080,
+      "managed": true,
+      "systemd": {
+        "unit": "orbit-llama-cpp.service"
+      },
+      "health": {
+        "url": "http://127.0.0.1:8080/health",
+        "timeoutMs": 1500
+      },
+      "launcher": {
+        "configPath": "__ORBIT_ROOT__/data/llama-launch.json",
+        "startupTimeoutMs": 300000
+      }
+    }
+  ]
+}

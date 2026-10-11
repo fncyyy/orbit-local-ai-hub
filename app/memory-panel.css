@@ -1,0 +1,24 @@
+.memory-plan-panel .memory-facts {
+  padding: 0;
+}
+.memory-plan-panel .memory-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.console:not(.legacy-playground) .memory-plan-panel .memory-facts dd {
+  font-size: 16px;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.memory-plan-panel .memory-guidance {
+  padding: 0 0 16px;
+  color: var(--muted);
+}
+.memory-plan-warning {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--amber);
+}
