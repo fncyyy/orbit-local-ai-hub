@@ -28,6 +28,26 @@ your model files. Linger keeps the user service manager alive after logout. Nati
 widgets use a private HTTPS Tailscale Serve URL or the local backend URL. The widget
 does not currently supply Basic authentication credentials; see its README.
 
+## Development options
+
+`npm run dev` starts the UI and backend together with an isolated profile.
+To change ports or load a configured installation, use one of these commands.
+
+```bash
+npm run dev -- --ui-port 5192 --backend-port 9473
+npm run dev -- --config "$PWD/orbit.config.json"
+```
+
+If an SSH tunnel already forwards a remote backend to local port 19472,
+start only the UI. The development proxy accepts loopback HTTP targets only.
+
+```bash
+ORBIT_DEV_BACKEND=http://127.0.0.1:19472 npm run dev:ui -- --port 5191
+```
+
+`npm run agent` starts the backend alone. To build and serve only the production
+UI, run `npm run build` followed by `npm start`.
+
 ## Setup examples
 
 ```bash
@@ -55,6 +75,45 @@ The launch JSON specifies your executable and working directory. The UI updates
 model/launch fields and checks the installed binary’s flag support before launching.
 Extra flags stay explicit; executable paths are not accepted from browser requests.
 Different llama.cpp forks may support different flags—use preflight before starting.
+
+## Ubuntu services
+
+Install Node.js 22.13+, npm and a compatible `llama-server` first. Run the
+installer as the user who owns the models, using your own executable and folder.
+
+```bash
+bash scripts/install-ubuntu-user.sh \
+  --executable "/opt/llama.cpp/build/bin/llama-server" \
+  --model-dir "$HOME/models"
+```
+
+The installer runs `npm ci`, builds the UI and creates three systemd user units.
+It starts `orbit-ui` and `orbit-backend` and leaves inference disabled. Open
+[Orbit](http://127.0.0.1:9472) on that host, choose a model, and run preflight
+in **Inference** before launching. The UI and llama.cpp default to loopback
+ports 3000 and 8080 respectively.
+
+For private remote access, connect Tailscale first and add `--tailscale-port 8443`
+to the installer command. This enables identity checks and configures that
+HTTPS Serve port, preserving other Serve ports. Use the printed URL in browsers,
+API clients and the Mac widget. Keep internal ports on loopback and avoid public
+reverse proxies.
+
+To keep services running after logout, run `sudo loginctl enable-linger "$USER"`.
+Alternatively, `sudo bash scripts/install-ubuntu.sh "$USER" --root "$PWD" [installer options]`
+enables linger and runs the user installer. Set `ORBIT_NODE_PATH` and
+`ORBIT_NPM_PATH` if the installer cannot find the user's Node.js and npm.
+
+```bash
+systemctl --user status orbit-ui orbit-backend orbit-llama-cpp
+curl http://127.0.0.1:9472/api/health
+tailscale serve status # if configured
+```
+
+Rerunning the installer preserves existing configuration, differing units and
+active services. To apply a UI or backend update, run
+`systemctl --user restart orbit-ui orbit-backend` when convenient. System-level
+Orbit services require [manual migration](#existing-installations).
 
 ## Environment variables
 

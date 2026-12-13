@@ -64,6 +64,10 @@ stale/error state; activity contains real backend values only.
 
 ## Verification
 
+On Ubuntu, run `node scripts/verify-gateway.mjs` to exercise a healthy model,
+streaming chat or embeddings, aliases and queuing. The script leaves stopped
+models alone and removes its temporary key and alias after testing.
+
 Registry privacy/revocation/reload tests, FIFO/cancellation/deadline regressions,
 HTTP streaming, embeddings, auth, two-slot admission/drain, fairness and per-app
 limit tests, launch reuse/switch/rollback tests, existing full
