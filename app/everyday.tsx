@@ -321,35 +321,89 @@ export function SimpleLaunch({
 }
 
 type Found = { id: string; name: string; port?: number; modelPath?: string; watched?: boolean; sizeBytes?: number };
-type Discoveries = { models: Found[]; servers: Found[]; binaries: string[] };
+type Discoveries = { models: Found[]; servers: Found[]; engines: { id: string; executable: string; serviceId?: string }[] };
 export function ExistingInstall({ navigate }: { navigate: Navigate }) {
   const [found, setFound] = useState<Discoveries | null>(null);
   const { action, error, busy } = useAction();
-  const search = () => void action(async () => setFound(await orbitPost<Discoveries>("/api/setup/discover")));
+  const [picked, setPicked] = useState("");
+  const search = () =>
+    void action(async () => {
+      const next = await orbitPost<Discoveries>("/api/setup/discover");
+      setFound(next);
+      const models = [...next.servers, ...next.models].filter((m) => m.modelPath);
+      setPicked(models.length === 1 ? models[0].id : "");
+    });
   const connect = (mode: string, id: string) =>
     void action(async () => {
-      const result = await orbitPost<{ jobId?: string }>("/api/setup/connect", { mode, id });
+      const result = await orbitPost<{ jobId?: string; serviceId?: string }>("/api/setup/connect", {
+        mode,
+        id,
+        modelId: mode === "stack" && picked ? picked : undefined,
+      });
       if (result.jobId) navigate("Setup", result.jobId);
-      else navigate("Services");
+      else navigate("Services", result.serviceId);
     });
   return (
     <section className="settings-block" id="import" tabIndex={-1}>
       <header>
         <div>
           <h3>Use an existing installation</h3>
-          <p>Find running llama.cpp servers and GGUF language models in your libraries, home folders and connected drives.</p>
+          <p>Find llama.cpp installations, running servers and models on this computer and connected drives.</p>
         </div>
         <button disabled={busy} onClick={search}>
           <Search size={16} />
-          {busy ? "Working…" : found ? "Search again" : "Find models"}
+          {busy ? "Working…" : found ? "Search again" : "Search this computer"}
         </button>
       </header>
+      {error && <p role="alert">{error}</p>}
       {found && (
         <>
           <p>
             {found.models.length} local model{found.models.length === 1 ? "" : "s"} · {found.servers.length} running server
-            {found.servers.length === 1 ? "" : "s"} · {found.binaries.length} llama.cpp executable{found.binaries.length === 1 ? "" : "s"}
+            {found.servers.length === 1 ? "" : "s"} · {found.engines.length} llama.cpp executable{found.engines.length === 1 ? "" : "s"}
           </p>
+          {found.engines.length > 0 && (
+            <>
+              {found.engines.some((engine) => !engine.serviceId) && (
+                <>
+                  <p>
+                    Add a trusted installation to Services. Orbit checks the program, assigns a free local port and waits for you to start it. You
+                    manage updates.
+                  </p>
+                  {[...found.servers, ...found.models].some((item) => item.modelPath) && (
+                    <label className="everyday-model">
+                      Model for the new stack
+                      <select value={picked} disabled={busy} onChange={(event) => setPicked(event.target.value)}>
+                        <option value="">Choose later</option>
+                        {[...found.servers, ...found.models]
+                          .filter((item) => item.modelPath)
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name} · {item.modelPath?.split("/").slice(0, -1).join("/")}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              {found.engines.map((engine) => (
+                <div key={engine.id} className="found-server">
+                  <div>
+                    <strong>llama.cpp</strong>
+                    <small>{engine.executable}</small>
+                  </div>
+                  {engine.serviceId ? (
+                    <button onClick={() => navigate("Services", engine.serviceId)}>View stack</button>
+                  ) : (
+                    <button className="console-primary" disabled={busy} onClick={() => connect("stack", engine.id)}>
+                      Add to stack
+                    </button>
+                  )}
+                </div>
+              ))}
+            </>
+          )}
           {found.models.length + found.servers.length === 0 ? (
             <p>
               No language models found. <button onClick={() => navigate("Models")}>Add a folder or import a model</button>
@@ -357,9 +411,8 @@ export function ExistingInstall({ navigate }: { navigate: Navigate }) {
           ) : (
             <>
               <p>
-                Orbit uses your existing files in place.{" "}
-                {found.servers.length > 0 &&
-                  "Monitor a running server to leave it in your control. Managing it starts a separate engine and may use more memory."}
+                You can also load a model with the active engine or let Orbit install one.{" "}
+                {found.servers.length > 0 && "Monitoring leaves the server in your control. Loading its model again uses more memory."}
               </p>
               {[...found.servers, ...found.models].map((item) => (
                 <div key={item.id} className="found-server">
@@ -379,7 +432,7 @@ export function ExistingInstall({ navigate }: { navigate: Navigate }) {
                     )}
                     {item.modelPath && (
                       <button disabled={busy} onClick={() => connect("manage", item.id)}>
-                        Let Orbit manage it
+                        Load model
                       </button>
                     )}
                   </div>
@@ -389,7 +442,6 @@ export function ExistingInstall({ navigate }: { navigate: Navigate }) {
           )}
         </>
       )}
-      {error && <p role="alert">{error}</p>}
     </section>
   );
 }

@@ -93,6 +93,7 @@ export async function validateModelSelection(path, label = "Model") {
   if (model.projector && label !== "--mmproj") throw httpError(400, "Select a main model. A vision projector is an auxiliary file.");
   if (model.issue && !(["--spec-draft-model", "--model-draft", "-md"].includes(label) && model.issue === draftIssue))
     throw httpError(400, model.issue);
+  return model;
 }
 
 // Search broadly only on explicit local discovery. Visit shallow folders on

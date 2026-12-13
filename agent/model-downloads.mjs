@@ -1,6 +1,7 @@
 import { httpError } from "./http-error.mjs";
+import { checkModelContents, checkModelDestination } from "./model-import.mjs";
 import { randomUUID, createHash } from "node:crypto";
-import { open, stat, statfs, link, unlink } from "node:fs/promises";
+import { open, statfs, link, unlink } from "node:fs/promises";
 import { createReadStream, constants } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -59,6 +60,21 @@ async function freeSpace(directory, required = 0) {
     throw new Error("Not enough disk space; keep at least 256 MB free in addition to this download");
 }
 
+function validRange(response, job, offset) {
+  const range = response.headers.get("content-range")?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
+  if (!range || !offset) return false;
+  const total = Number(range[3]);
+  return (
+    Number.isSafeInteger(total) &&
+    total > offset &&
+    Number(range[1]) === offset &&
+    Number(range[2]) === total - 1 &&
+    Number(response.headers.get("content-length")) === total - offset &&
+    (!job.totalBytes || total === job.totalBytes) &&
+    response.headers.get("etag") === job.etag
+  );
+}
+
 export function createModelDownloads({ store, requireRoot, fetchFile = remoteFile, checkSpace = freeSpace, retryDelayMs = 1500 }) {
   let active = null;
   let pumping = false;
@@ -69,16 +85,15 @@ export function createModelDownloads({ store, requireRoot, fetchFile = remoteFil
       Object.assign(job, change);
     });
   async function verify(job, partial, destination, offset, signal) {
-    await update(job.id, { status: "verifying", bytes: offset, verifyPending: true, bytesPerSecond: null, etaSeconds: null });
+    // Never use a rejected complete file as a prefix for a future Range request.
+    await update(job.id, { status: "verifying", bytes: offset, etag: null, verifyPending: true, bytesPerSecond: null, etaSeconds: null });
+    signal.throwIfAborted();
+    await checkModelContents(partial, job.filename);
     const hash = createHash("sha256");
-    let checkedHeader = false;
-    for await (const chunk of createReadStream(partial, { flags: constants.O_RDONLY | constants.O_NOFOLLOW })) {
+    for await (const chunk of createReadStream(partial, { flags: constants.O_RDONLY | constants.O_NOFOLLOW, highWaterMark: 1024 ** 2, signal })) {
       signal.throwIfAborted();
-      if (!checkedHeader && chunk.toString("utf8", 0, 4) !== "GGUF") throw new Error("Downloaded content is not a GGUF model");
-      checkedHeader = true;
       hash.update(chunk);
     }
-    if (!checkedHeader) throw new Error("Downloaded content is not a GGUF model");
     const sha256 = hash.digest("hex");
     if (job.expectedSha256 && sha256 !== job.expectedSha256)
       throw new Error("SHA-256 mismatch. The partial file is retained but is not added to the model library");
@@ -99,14 +114,7 @@ export function createModelDownloads({ store, requireRoot, fetchFile = remoteFil
     if (root !== job.root) throw new Error("Download directory changed; choose a new destination");
     const partial = partialPath(job);
     const destination = join(root, job.filename);
-    const exists = await stat(destination).then(
-      () => true,
-      (error) => {
-        if (error.code === "ENOENT") return false;
-        throw error;
-      },
-    );
-    if (exists) throw new Error("A model with this filename already exists; it will not be overwritten");
+    await checkModelDestination(destination);
     let file;
     let response;
     const timeoutController = new AbortController();
@@ -132,27 +140,23 @@ export function createModelDownloads({ store, requireRoot, fetchFile = remoteFil
       const headers = offset ? { Range: `bytes=${offset}-`, "If-Range": job.etag } : {};
       response = await fetchFile(job.url, headers, attempt);
       touch();
-      if (offset && response.status === 416) {
+      if (offset && (response.status === 416 || (response.status === 206 && !validRange(response, job, offset)))) {
+        // Never append a mismatched range. Retry without an offset once, so
+        // a changed remote file cannot trap the user in a failing resume loop.
         await response.body?.cancel();
+        attempt.throwIfAborted();
         response = await fetchFile(job.url, {}, attempt);
         offset = 0;
       }
+      attempt.throwIfAborted();
       if (!response.ok)
         throw Object.assign(new Error(`Download server returned HTTP ${response.status}`), {
           retryable: [408, 429, 500, 502, 503, 504].includes(response.status),
         });
+      if (!response.body || ![200, 206].includes(response.status) || response.headers.get("content-length") === "0")
+        throw new Error("The server did not return a model file. Check the download URL.");
       if (response.status === 206) {
-        const range = response.headers.get("content-range")?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
-        if (
-          !offset ||
-          !range ||
-          Number(range[1]) !== offset ||
-          Number(range[2]) !== Number(range[3]) - 1 ||
-          Number(response.headers.get("content-length")) !== Number(range[3]) - offset ||
-          (job.totalBytes && Number(range[3]) !== job.totalBytes) ||
-          response.headers.get("etag") !== job.etag
-        )
-          throw new Error("Server returned an unsafe partial response; cannot resume");
+        if (!offset) throw new Error("Server returned an unsafe partial response; cannot resume");
       } else {
         offset = 0;
         await file.truncate(0);
@@ -334,7 +338,8 @@ export function createModelDownloads({ store, requireRoot, fetchFile = remoteFil
           )
         )
           throw httpError(409, "This destination is already queued");
-        Object.assign(job, { status: "queued", error: null, retries: 0, retryAt: null, finishedAt: null, verifyPending: false });
+        const verifyPending = Boolean(job.verifyPending && job.expectedSha256 && job.status !== "failed");
+        Object.assign(job, { status: "queued", error: null, retries: 0, retryAt: null, finishedAt: null, verifyPending });
       });
       kick();
     },

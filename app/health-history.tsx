@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { orbitRequest, startPolling } from "./orbit-api";
 import { readConnectionHistory, type ConnectionEvent } from "./connection-history.mjs";
+import { ResourceHistory } from "./resource-history";
 
 type History = {
   observedAt: string | null;
@@ -15,7 +16,7 @@ type History = {
     logs?: Array<{ at: string | null; message: string }>;
   }>;
 };
-export function HealthHistory() {
+export const MonitoringHistory = memo(function MonitoringHistory() {
   const [history, setHistory] = useState<History | null>(null);
   const [error, setError] = useState("");
   const [connections, setConnections] = useState<ConnectionEvent[]>([]);
@@ -25,20 +26,38 @@ export function HealthHistory() {
         5000,
         (signal) => {
           try {
-            setConnections(readConnectionHistory(window.localStorage));
+            const next = readConnectionHistory(window.localStorage);
+            setConnections((previous) =>
+              previous.length === next.length && previous.every((event, i) => event.id === next[i].id) ? previous : next,
+            );
           } catch {
             /* Storage unavailable */
           }
           return orbitRequest<History>("/api/health-history", { signal });
         },
         (next) => {
-          setHistory(next);
+          // Events are append-only. Preserve their identity between checkpoints
+          // so an unchanged health poll doesn't rebuild the charts and table.
+          setHistory((previous) => {
+            if (!previous || previous.events.length !== next.events.length || previous.events.some((event, i) => event.id !== next.events[i].id))
+              return next;
+            return previous.observedAt === next.observedAt ? previous : { ...next, events: previous.events };
+          });
           setError("");
         },
         (error) => setError(`Connection lost or observation unavailable: ${error.message}. Saved events below may be stale.`),
       ),
     [],
   );
+  return (
+    <>
+      <HealthHistory history={history} error={error} connections={connections} />
+      <ResourceHistory events={error ? undefined : history?.events} />
+    </>
+  );
+});
+
+function HealthHistory({ history, error, connections }: { history: History | null; error: string; connections: ConnectionEvent[] }) {
   return (
     <section className="settings-block" id="health-history" tabIndex={-1} aria-label="Health history">
       <header>

@@ -19,21 +19,32 @@ export function cachedSampler(sample, ttlMs, now = Date.now) {
   let value;
   let expires = 0;
   let pending;
-  return async () => {
+  const read = async () => {
     if (value !== undefined && now() < expires) return value;
-    if (!pending)
-      pending = Promise.resolve()
+    if (!pending) {
+      const request = Promise.resolve()
         .then(sample)
         .then((next) => {
-          value = next;
-          expires = now() + ttlMs;
+          if (pending === request) {
+            value = next;
+            expires = now() + ttlMs;
+          }
           return next;
         })
         .finally(() => {
-          pending = undefined;
+          if (pending === request) pending = undefined;
         });
+      pending = request;
+    }
     return pending;
   };
+  // Existing callers can finish, but their results no longer belong to the current configuration.
+  read.clear = () => {
+    pending = undefined;
+    value = undefined;
+    expires = 0;
+  };
+  return read;
 }
 
 export function createCpuSampler() {

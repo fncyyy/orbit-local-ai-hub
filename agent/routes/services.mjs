@@ -30,6 +30,7 @@ export const createServiceActionHandler =
     inferenceGateway,
     getLaunchPending,
     launchJobs,
+    inferenceService,
     selectInferenceService,
     inferenceLaunchState,
     checkService,
@@ -50,14 +51,16 @@ export const createServiceActionHandler =
         // Stop is the kill switch: it must work while a request loops or a job is mid-run, so it cancels
         // Orbit's own jobs (they would otherwise relaunch the server) and lets systemd SIGKILL the process.
         if (isInferenceId(id) && action === "stop") {
-          for (const [runner, cancel] of [
-            [benchmarkRunner, benchmarkRunner.cancel],
-            [tuningRunner, tuningRunner.cancel],
-            [shootoutRunner, shootoutRunner.cancel],
-            [judgeRunner, judgeRunner.cancel],
-          ]) {
-            const running = runner.current();
-            if (running) cancel.call(runner, typeof running === "object" ? running.id : running);
+          if (!inferenceService || inferenceService()?.id === id) {
+            for (const [runner, cancel] of [
+              [benchmarkRunner, benchmarkRunner.cancel],
+              [tuningRunner, tuningRunner.cancel],
+              [shootoutRunner, shootoutRunner.cancel],
+              [judgeRunner, judgeRunner.cancel],
+            ]) {
+              const running = runner.current();
+              if (running) cancel.call(runner, typeof running === "object" ? running.id : running);
+            }
           }
         } else if (
           isInferenceId(id) &&
@@ -71,13 +74,19 @@ export const createServiceActionHandler =
         )
           throw httpError(409, "Wait for active inference work to finish");
         if (isInferenceId(id) && ["start", "restart"].includes(action)) {
-          await selectInferenceService(id);
-          const { value, service } = await inferenceLaunchState();
-          await launchJobs.start(value);
-          return json(response, 202, {
-            ...(await checkService(service)),
-            detail: "Launch started. Follow health verification and logs in Inference.",
-          });
+          const previous = inferenceService?.()?.id;
+          try {
+            await selectInferenceService(id);
+            const { value, service } = await inferenceLaunchState();
+            await launchJobs.start(value);
+            return json(response, 202, {
+              ...(await checkService(service)),
+              detail: "Launch started. Follow health verification and logs in Inference.",
+            });
+          } catch (error) {
+            if (previous && previous !== id && inferenceService()?.id === id && !launchJobs.current()) await selectInferenceService(previous);
+            throw error;
+          }
         }
         if (isInferenceId(id)) {
           setLaunchPending(true);

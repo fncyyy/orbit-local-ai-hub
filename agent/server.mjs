@@ -27,6 +27,7 @@ import { createRemoteAccess } from "./remote-access.mjs";
 import { createDesktopSettings } from "./desktop-update.mjs";
 import { automaticLaunch, simpleOptions } from "./starter-models.mjs";
 import { createMigration } from "./migration.mjs";
+import { endpointMatches } from "./existing-engine.mjs";
 import { createDiscovery } from "./discovery.mjs";
 import { createLaunchJobs, activeLaunchStates } from "./launch-jobs.mjs";
 import { createHealthHistory } from "./health-history.mjs";
@@ -91,6 +92,7 @@ let apiMutationQueue = Promise.resolve();
 let gatewayMaintenance = false;
 let startupRecovery = true;
 let localSetup;
+let clearStackSamples;
 
 const fallbackConfig = { uiTarget: "http://127.0.0.1:3000", modelDirectories: ["/models"], services: [] };
 
@@ -264,6 +266,7 @@ const launchJobs = createLaunchJobs({
   available: () => !busy("gpu", "gateway", "checks", "restore", "launchPending", ...modelJobs),
   prepare: async (body) => {
     const { service, pathname, value } = await inferenceLaunchState();
+    if (!body.modelPath && !value.modelPath) throw httpError(409, "Choose a model before starting this stack.");
     const next = idlePolicy(createLlamaLaunchConfig(body, value, body.port ?? service.port ?? 1234));
     if (body[automaticHelp]) next.args = resolveManagedArguments(next, body[automaticHelp]).args;
     await requirePreflight(next, service);
@@ -587,6 +590,12 @@ const idleSupport = cachedSampler(async () => {
   }
 }, 60_000);
 
+clearStackSamples = () => {
+  serviceSample.clear();
+  runtimeSample.clear();
+  idleSupport.clear();
+};
+
 async function waitForGatewayIdle(service, signal) {
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
@@ -644,6 +653,7 @@ function launchGatewayConfig(next, state, previous = state) {
 async function persistConfig(nextConfig) {
   await writePrivateJson(configPath, nextConfig);
   config = nextConfig;
+  clearStackSamples?.();
 }
 
 function loopbackHealthUrl(value) {
@@ -667,9 +677,15 @@ function appendLog(id, stream, chunk) {
   logBuffers.set(id, entries);
 }
 
+function serviceEnvironment() {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("ORBIT_")));
+}
+
 function run(command, args = [], options = {}) {
   return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], ...options });
+    // Inspect a discovered executable with the same environment it gets at launch.
+    const env = basename(command) === "llama-server" ? serviceEnvironment() : process.env;
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env, ...options });
     let stdout = "";
     let stderr = "";
     const timeout = setTimeout(() => {
@@ -793,7 +809,7 @@ function serviceById(id) {
   return config.services.find((service) => service.id === id);
 }
 
-// Stacks whose launch settings Orbit manages: a user systemd unit plus a launcher config file.
+// A configurable stack can use systemd or a local process with a private launcher file.
 function launcherServices() {
   return config.services.filter((service) => (service.systemd?.unit || service.localEngine) && service.launcher?.configPath);
 }
@@ -811,10 +827,11 @@ function inferenceService() {
 async function selectInferenceService(id) {
   if (!isInferenceId(id)) throw httpError(404, "That service has no managed launch settings");
   if (id === activeInferenceId) return inferenceService();
-  activeInferenceId = id;
   await store.update((state) => {
     state.activeInferenceServiceId = id;
   });
+  activeInferenceId = id;
+  clearStackSamples();
   return inferenceService();
 }
 
@@ -905,6 +922,7 @@ async function commitEndpoint(original, service) {
 }
 
 async function startLocalEngine(service, launch) {
+  if (!launch.modelPath) throw httpError(409, "Choose a model before starting this stack.");
   return startService({
     ...service,
     launch: { command: launch.executable, args: await effectiveArgs(launch), cwd: launch.workingDirectory, startupDelayMs: 100 },
@@ -1012,6 +1030,7 @@ async function checkService(service) {
     try {
       const response = await fetch(service.health.url, { redirect: "error", signal: AbortSignal.timeout(service.health.timeoutMs ?? 1500) });
       healthy = response.ok;
+      await response.body?.cancel().catch(() => {});
       detail = `HTTP ${response.status}`;
     } catch (error) {
       detail = error.name === "TimeoutError" ? "Health check timed out" : "Connection refused";
@@ -1041,10 +1060,13 @@ async function checkService(service) {
       ? [service.launch.command, ...displayArguments(service.launch.args)].join(" ")
       : null;
   let name = service.name;
+  let needsModel = false;
   if (isInferenceId(service.id)) {
     try {
       const { value } = await inferenceLaunchState(service.id);
-      name = `${basename(value.modelPath, extname(value.modelPath))} · llama.cpp`;
+      needsModel = !value.modelPath;
+      if (needsModel) detail = "Choose a model";
+      else name = `${basename(value.modelPath, extname(value.modelPath))} · llama.cpp`;
     } catch {
       /* Keep the configured service name if its launch state is unavailable. */
     }
@@ -1054,6 +1076,8 @@ async function checkService(service) {
     id: service.id,
     name,
     type: service.type ?? "Custom",
+    needsModel,
+    bindHost: service.bindHost,
     group: service.group ?? "Ungrouped",
     port: service.port ?? null,
     managed,
@@ -1082,6 +1106,7 @@ async function inferenceRuntimeStatus({ freshService = false } = {}) {
   const serviceDefinition = inferenceService();
   if (!serviceDefinition) throw httpError(404, "The llama.cpp service is not configured");
   const service = freshService ? await checkService(serviceDefinition) : (await serviceSample()).find((item) => item.id === serviceDefinition.id);
+  if (!service) throw httpError(409, "The active stack changed. Refresh its status.");
   if (!service.healthy) return inferenceRuntimeTracker(buildInferenceRuntimeStatus({ service }));
   const chatTarget = new URL(inferenceChatUrl());
   const base =
@@ -1132,7 +1157,7 @@ async function startService(service) {
   validateLaunch(service);
   const existing = processes.get(service.id);
   if (existing?.child.exitCode === null && existing.child.signalCode === null && !existing.child.killed) return checkService(service);
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("ORBIT_")));
+  const env = serviceEnvironment();
   const child = spawn(service.launch.command, service.launch.args ?? [], {
     cwd: service.launch.cwd || undefined,
     env: { ...env, ...(service.launch.env ?? {}) },
@@ -1386,8 +1411,30 @@ async function createService(body) {
 async function removeService(id) {
   const service = requireService(id);
   if (!service.userDefined) throw httpError(409, "Built-in service definitions cannot be removed");
+  const imported = service.localEngine?.source === "existing";
+  if (imported && modelBusy()) throw httpError(409, "Wait for active work before removing this stack.");
   if (processes.get(id)?.child.exitCode === null) await stopService(service);
-  await persistConfig({ ...config, services: config.services.filter((item) => item.id !== id) });
+  const next = { ...config, services: config.services.filter((item) => item.id !== id) };
+  if (imported && endpointMatches(service, config.inference?.chatUrl)) {
+    const other = launcherServices().find((item) => item.id !== id);
+    next.inference = { ...config.inference };
+    if (other) next.inference.chatUrl = `http://${connectHost(other.bindHost)}:${other.port}/v1/chat/completions`;
+    else {
+      delete next.inference.chatUrl;
+      delete next.inference.autoLoad;
+    }
+  }
+  await persistConfig(next);
+  if (imported) {
+    if (activeInferenceId === id) {
+      activeInferenceId = inferenceService()?.id ?? null;
+      await store.update((state) => {
+        state.activeInferenceServiceId = activeInferenceId;
+      });
+    }
+    const file = service.launcher?.configPath;
+    if (file && dirname(file) === localDirectory && /^launch-[a-f0-9-]+\.json$/.test(basename(file))) await unlink(file).catch(() => {});
+  }
   logBuffers.delete(id);
   return { ok: true, id };
 }
@@ -1500,6 +1547,8 @@ const desktopSettings = createDesktopSettings({
     modelBusy() || uploads > 0 || (await store.load()).downloadJobs?.some((j) => ["downloading", "verifying", "queued"].includes(j.status)),
 });
 const discovery = createDiscovery({
+  directory: localDirectory,
+  systemSample,
   run,
   getConfig,
   persistConfig,
@@ -1822,7 +1871,7 @@ void (async () => {
       const port = local.pinnedPort || (local.bindHost && local.bindHost !== "127.0.0.1") ? local.port : await freeLocalPort(local.port);
       if (port !== local.port) {
         const { value } = await inferenceLaunchState(local.id);
-        const next = rebaseLaunchConfig(value, value, port);
+        const next = value.modelPath ? rebaseLaunchConfig(value, value, port) : { ...value, port };
         const configPath = join(localDirectory, `launch-${randomUUID()}.json`);
         await writePrivateJson(configPath, next);
         const service = {
@@ -1843,7 +1892,7 @@ void (async () => {
           },
         });
       }
-      if (config.inference?.autoLoad === true) {
+      if (config.inference?.autoLoad === true && (await inferenceLaunchState(local.id)).value.modelPath) {
         needsRepair = (await localSetup.status()).installation === "incomplete";
         if (!needsRepair) await launchJobs.start((await inferenceLaunchState()).value);
       }
@@ -1853,7 +1902,8 @@ void (async () => {
     }
   }
   startupRecovery = false;
-  if (needsRepair) await localSetup.begin({ action: "repair" }).catch((error) => appendLog(local.id, "orbit", error.message));
+  if (needsRepair && local?.localEngine?.source !== "existing")
+    await localSetup.begin({ action: "repair" }).catch((error) => appendLog(local.id, "orbit", error.message));
   observeTelemetry();
 })();
 server.listen(port, host, () => console.log(`Orbit backend listening on http://${host}:${port} using ${configPath}`));

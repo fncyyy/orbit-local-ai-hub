@@ -62,7 +62,10 @@ export type RemoteService = {
   group: string;
   port: number | null;
   launchable?: boolean;
+  bindHost?: string;
+  needsModel?: boolean;
   localEngine?: {
+    source?: "existing";
     version: string;
     backend: string;
     modelId: string | null;

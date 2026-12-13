@@ -103,6 +103,7 @@ export async function readChatResponse(response, { signal, onUpdate = () => {}, 
       signal?.addEventListener("abort", abort, { once: true });
       const decoder = new TextDecoder();
       let buffer = "";
+      let trailingCR = false;
       const consumeFrame = (frame) => {
         if (frame.length > MAX_EVENT_CHARACTERS) throw fail("The model returned an oversized stream event. The partial reply was kept.");
         const lines = frame.split(/\r\n|\r|\n/);
@@ -132,12 +133,21 @@ export async function readChatResponse(response, { signal, onUpdate = () => {}, 
         }
         consume(payload);
       };
-      const drain = () => {
+      const drain = (text) => {
+        if (!text) return;
+        // SSE permits CR, LF and CRLF, including different endings in one frame.
+        // A CR at the end of the last chunk already supplied its line break.
+        if (trailingCR && text.startsWith("\n")) text = text.slice(1);
+        trailingCR = text.endsWith("\r");
+        let scan = Math.max(0, buffer.length - 1);
+        buffer += text.replace(/\r\n?/g, "\n");
         let boundary;
-        while ((boundary = /\r\n\r\n|\n\n|\r\r/.exec(buffer))) {
-          const frame = buffer.slice(0, boundary.index);
-          buffer = buffer.slice(boundary.index + boundary[0].length);
+        while ((boundary = buffer.indexOf("\n\n", scan)) >= 0) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          scan = 0;
           consumeFrame(frame);
+          if (signal?.aborted) throw fail("Generation stopped. The partial reply was kept.", true);
         }
         if (buffer.length > MAX_EVENT_CHARACTERS) throw fail("The model returned an oversized stream event. The partial reply was kept.");
       };
@@ -146,13 +156,11 @@ export async function readChatResponse(response, { signal, onUpdate = () => {}, 
         const { done, value } = await reader.read();
         if (signal?.aborted) throw fail("Generation stopped. The partial reply was kept.", true);
         if (done) {
-          buffer += decoder.decode();
-          drain();
+          drain(decoder.decode());
           if (buffer.trim()) consumeFrame(buffer);
           break;
         }
-        buffer += decoder.decode(value, { stream: true });
-        drain();
+        drain(decoder.decode(value, { stream: true }));
       }
     }
     if (signal?.aborted) throw fail("Generation stopped. The partial reply was kept.", true);

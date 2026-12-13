@@ -46,8 +46,9 @@ export function historyValues(system, disks = [], speed = null) {
 
 export function compactHistory(points, now) {
   const byMinute = new Map();
+  const oldest = minute(now) - RETENTION + MINUTE;
   for (const point of points) {
-    if (!Number.isFinite(point.at) || point.at < minute(now) - RETENTION + MINUTE || point.at > minute(now)) continue;
+    if (!Number.isFinite(point?.at) || point.at < oldest || point.at > now) continue;
     const at = minute(point.at);
     const old = byMinute.get(at);
     byMinute.set(at, {
@@ -60,6 +61,12 @@ export function compactHistory(points, now) {
 }
 
 export function downsampleHistory(points, range, now) {
+  return bucketHistory(compactHistory(points, now), range, now);
+}
+
+// Persisted rows are already ordered, normalized and unique by minute.
+// Avoid copying and sorting seven days of readings for every dashboard refresh.
+function bucketHistory(points, range, now) {
   if (!Object.hasOwn(HISTORY_RANGES, range)) throw httpError(400, "Range must be 1h, 6h, 24h or 7d");
   const end = minute(now) + MINUTE;
   const start = end - HISTORY_RANGES[range];
@@ -68,7 +75,7 @@ export function downsampleHistory(points, range, now) {
     at: start + index * bucketMinutes * MINUTE,
     rows: [],
   }));
-  for (const point of compactHistory(points, now))
+  for (const point of points)
     if (point.at >= start && point.at < end) buckets[Math.floor((point.at - start) / (bucketMinutes * MINUTE))].rows.push(point);
   return {
     range,
@@ -153,16 +160,26 @@ export function createTelemetryHistory({
         // A restart breaks continuity even when it occurs within one minute.
         const point = { at, gap: first && points.length > 0, values };
         const observedAt = now();
-        const next = compactHistory([...points, point], observedAt);
-        if (sqlite)
-          sqlite.save(
-            next.find((row) => row.at === at),
-            observedAt,
-          );
+        let [row] = compactHistory([point], observedAt);
+        let next;
+        if (row && (!points.length || points.at(-1).at < at)) {
+          const oldest = minute(observedAt) - RETENTION + MINUTE;
+          let start = 0;
+          while (start < points.length && points[start].at < oldest) start++;
+          next = points.slice(start);
+          next.push(row);
+        } else {
+          // A restart in the same minute or a clock adjustment can replace or invalidate samples.
+          next = compactHistory([...points, point], observedAt);
+          row = next.find((item) => item.at === at);
+        }
+        if (sqlite) sqlite.save(row, observedAt);
         else await writePrivateJson(path, { version: 1, points: next });
         points = next;
-        first = false;
-        onSample(point);
+        if (row) {
+          first = false;
+          onSample(point);
+        }
       } finally {
         busy = false;
       }
@@ -173,7 +190,7 @@ export function createTelemetryHistory({
     },
     async history(range = "1h") {
       await load();
-      return downsampleHistory(points, range, now());
+      return bucketHistory(points, range, now());
     },
   };
 }

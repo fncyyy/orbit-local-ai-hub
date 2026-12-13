@@ -1238,8 +1238,14 @@ function Inference({
         <Btn onClick={() => void copyWithToast(`${window.location.origin}/v1`, "Orbit gateway endpoint", notify)}>
           <Copy size={14} /> Copy endpoint
         </Btn>
-        <Btn primary disabled={!canControl} onClick={() => void controlServer(running ? "stop" : "start")}>
-          {externallyManaged ? (
+        <Btn
+          primary
+          disabled={!canControl}
+          onClick={() => (inferenceService?.needsModel ? onNavigate("Setup") : void controlServer(running ? "stop" : "start"))}
+        >
+          {inferenceService?.needsModel ? (
+            "Choose a model"
+          ) : externallyManaged ? (
             <>
               <TerminalSquare size={13} /> Externally managed
             </>
@@ -1608,6 +1614,8 @@ type ServiceItem = {
   type: string;
   icon: LucideIcon;
   port: number | null;
+  bindHost?: string;
+  needsModel?: boolean;
   health: string;
   healthy: boolean;
   running: boolean;
@@ -1635,6 +1643,8 @@ const toServiceItem = (service: RemoteService): ServiceItem => ({
   type: service.type,
   icon: iconForService(service.type),
   port: service.port,
+  bindHost: service.bindHost,
+  needsModel: service.needsModel,
   health: service.detail,
   healthy: service.healthy,
   running: service.state === "running",
@@ -1642,7 +1652,7 @@ const toServiceItem = (service: RemoteService): ServiceItem => ({
   manager: service.manager,
   unit: service.unit,
   userDefined: service.userDefined,
-  command: service.command ?? "Externally managed",
+  command: service.command ?? (service.localEngine ? "Launch settings are available in Inference" : "Externally managed"),
   group: service.group,
   detail: service.detail,
   activeInference: service.activeInference,
@@ -1654,12 +1664,14 @@ function Services({
   backendConnected,
   remoteServices,
   canEditServices,
-}: Pick<SharedProps, "notify" | "backendConnected" | "remoteServices" | "canEditServices" | "onNavigate">) {
+  routeDetail,
+  setRouteDetail,
+}: Pick<SharedProps, "routeDetail" | "setRouteDetail" | "notify" | "backendConnected" | "remoteServices" | "canEditServices" | "onNavigate">) {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = usePersistentState("services.filter", "All services");
   const [query, setQuery] = usePersistentState("services.query", "");
-  const [selectedId, setSelectedId] = useState("llama-cpp");
+  const [selectedId, setSelectedId] = useState(routeDetail || "llama-cpp");
   const [menuId, setMenuId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [logView, setLogView] = useState<{ service: ServiceItem; logs: Array<{ at: string; stream: string; message: string }> } | null>(null);
@@ -1678,9 +1690,38 @@ function Services({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [remoteServices]);
+  useEffect(() => {
+    if (!backendConnected || !routeDetail) return;
+    const controller = new AbortController();
+    void orbitRequest<{ services: RemoteService[] }>("/api/services", { signal: controller.signal })
+      .then(({ services }) => {
+        if (controller.signal.aborted) return;
+        setServices(services.map(toServiceItem));
+        setSelectedId(routeDetail);
+        setFilter("All services");
+        setQuery("");
+        setRouteDetail?.(null);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) failed(notify, error);
+      });
+    return () => controller.abort();
+  }, [backendConnected, routeDetail, setFilter, setQuery, setRouteDetail, notify]);
+  const chooseModel = async (service: ServiceItem) => {
+    setPendingId(service.id);
+    try {
+      await orbitPost("/api/inference/active", { serviceId: service.id });
+      onNavigate("Setup");
+    } catch (error) {
+      failed(notify, error);
+    } finally {
+      setPendingId(null);
+    }
+  };
   const toggle = async (id: string) => {
     const service = services.find((item) => item.id === id);
     if (!service) return;
+    if (service.needsModel) return chooseModel(service);
     if (!service.managed) return notify(`${service.name} is monitored by Orbit and managed externally`);
     if (!backendConnected) return notify("Connect to the host before controlling services", { tone: "error" });
     setPendingId(id);
@@ -1728,6 +1769,7 @@ function Services({
   const selectedService = services.find((service) => service.id === selectedId) ?? services[0];
   const startStack = async (group: string) => {
     const targets = services.filter((service) => service.group === group && !service.running && service.managed);
+    if (targets.length === 1 && targets[0].needsModel) return chooseModel(targets[0]);
     if (backendConnected) {
       const results = await Promise.allSettled(
         targets.map((service) => orbitPost<RemoteService>(`/api/services/${encodeURIComponent(service.id)}/start`)),
@@ -1739,7 +1781,7 @@ function Services({
           ? `${group} has no stopped Orbit-managed services`
           : failures
             ? `${group} started with ${failures} error${failures === 1 ? "" : "s"}`
-            : `${group} started successfully`,
+            : `Start requested for ${group}`,
       );
     } else {
       notify("Connect to the host before starting services", { tone: "error" });
@@ -1758,7 +1800,9 @@ function Services({
       !service.userDefined ||
       !(await confirmAction({
         title: `Remove ${service.name}?`,
-        detail: "Orbit stops tracking this service. Its files and process are not deleted.",
+        detail: service.managed
+          ? "Orbit stops its process and removes the service. Your program and models stay on disk."
+          : "Orbit stops monitoring this service. The external process keeps running.",
         label: "Remove service",
         tone: "danger",
       }))
@@ -1806,7 +1850,7 @@ function Services({
         <Btn onClick={() => void refreshServices()}>
           <RefreshCw size={14} /> Refresh
         </Btn>
-        {activeGroup && (
+        {activeGroup && services.some((s) => s.group === activeGroup && s.managed && !s.running && !s.needsModel) && (
           <Btn onClick={() => void startStack(activeGroup)}>
             <Layers3 size={14} /> Start {activeGroup}
           </Btn>
@@ -1826,7 +1870,7 @@ function Services({
               <div>
                 <span>{group === activeGroup ? "ACTIVE STACK" : "STACK"}</span>
                 <h3>{group}</h3>
-                <p>{members.map((service) => service.name).join(" · ") || "No services"}</p>
+                <p>{members.map((service) => (service.needsModel ? "Choose a model" : service.name)).join(" · ") || "No services"}</p>
               </div>
               <div className={`stack-health ${healthy ? "" : "offline"}`}>
                 <strong>
@@ -1834,9 +1878,16 @@ function Services({
                 </strong>
                 <span>healthy</span>
               </div>
-              <button aria-label={`Start ${group}`} onClick={() => void startStack(group)}>
-                <Play size={14} fill="currentColor" />
-              </button>
+              {members.some((item) => item.managed && !item.running) && (
+                <button
+                  aria-label={members[0].needsModel ? `Choose a model for ${group}` : `Start ${group}`}
+                  title={members[0].needsModel ? "Choose a model" : "Start stack"}
+                  disabled={!backendConnected || pendingId !== null}
+                  onClick={() => void startStack(group)}
+                >
+                  {members[0].needsModel ? <Library size={14} /> : <Play size={14} fill="currentColor" />}
+                </button>
+              )}
             </div>
           );
         })}
@@ -1941,7 +1992,7 @@ function Services({
                 <b className="tag neutral">{service.group}</b>
               </span>
               <div>
-                <strong className="mono">{service.port ? `127.0.0.1:${service.port}` : "Process"}</strong>
+                <strong className="mono">{service.port ? `${service.bindHost ?? "127.0.0.1"}:${service.port}` : "Process"}</strong>
                 <span>{service.detail ?? service.health}</span>
               </div>
               <span className={`health-text ${service.healthy ? "online" : "offline"}`}>
@@ -1955,8 +2006,8 @@ function Services({
               <div className="service-controls">
                 <button
                   disabled={!backendConnected || !service.managed || pendingId !== null}
-                  aria-label={`${service.running ? "Stop" : "Start"} ${service.name}`}
-                  title={!service.managed ? "Managed from a terminal" : service.running ? "Stop" : "Start"}
+                  aria-label={`${service.needsModel ? "Choose a model for" : service.running ? "Stop" : "Start"} ${service.name}`}
+                  title={!service.managed ? "Managed externally" : service.needsModel ? "Choose a model" : service.running ? "Stop" : "Start"}
                   onClick={(event) => {
                     event.stopPropagation();
                     void toggle(service.id);
@@ -1964,6 +2015,8 @@ function Services({
                 >
                   {pendingId === service.id ? (
                     <RefreshCw size={13} className="spin" />
+                  ) : service.needsModel ? (
+                    <Library size={13} />
                   ) : service.running ? (
                     <Square size={13} fill="currentColor" />
                   ) : (

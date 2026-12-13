@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { createStore } from "../agent/store.mjs";
 import { createModelDownloads } from "../agent/model-downloads.mjs";
+import { gguf, modelGguf } from "./gguf-fixture.mjs";
 
-const data = Buffer.from("GGUFfixture data");
+const data = modelGguf();
 const etag = '"strong"';
 const headers = { etag, "content-length": String(data.length) };
 const partial = () =>
@@ -59,6 +60,57 @@ test("startup automatically resumes a persisted active job with a strong validat
   const job = await h.until((j) => j.status === "completed");
   assert.equal(job.resumed, true);
   assert.deepEqual(seen, { Range: "bytes=5-", "If-Range": etag });
+});
+test("a mismatched range is discarded and retried once without the stale prefix", async (t) => {
+  const requests = [];
+  const h = await setup(t, (_url, params) => {
+    requests.push(params);
+    if (requests.length === 1) {
+      const stale = partial();
+      stale.headers.set("etag", '"other"');
+      return stale;
+    }
+    return new Response(data, { headers });
+  });
+  const id = "stale-prefix";
+  await writeFile(join(h.root, `.orbit-download-${id}.part`), "stale");
+  await h.store.update((state) => {
+    state.downloadJobs = [{ ...h.body, id, status: "downloading", etag, totalBytes: data.length }];
+  });
+  await h.downloads.recover();
+  const job = await h.until((j) => j.status === "completed");
+  assert.equal(job.resumed, false);
+  assert.deepEqual(requests, [{ Range: "bytes=5-", "If-Range": etag }, {}]);
+  assert.deepEqual(await readFile(join(h.root, h.body.filename)), data);
+});
+test("an unsolicited partial response cannot be published", async (t) => {
+  const h = await setup(t, () => partial());
+  await h.downloads.add(h.body);
+  const job = await h.until((j) => j.status === "failed");
+  assert.match(job.error, /unsafe partial/);
+  await assert.rejects(readFile(join(h.root, h.body.filename)), { code: "ENOENT" });
+});
+test("an empty resume response keeps the original prefix intact for a retry", async (t) => {
+  const h = await setup(t, () => new Response(null, { status: 204 }));
+  const id = "empty-response";
+  const path = join(h.root, `.orbit-download-${id}.part`);
+  await writeFile(path, data.subarray(0, 5));
+  await h.store.update((state) => {
+    state.downloadJobs = [{ ...h.body, id, status: "downloading", etag, totalBytes: data.length }];
+  });
+  await h.downloads.recover();
+  const job = await h.until((j) => j.status === "failed");
+  assert.match(job.error, /did not return a model/);
+  assert.deepEqual(await readFile(path), data.subarray(0, 5));
+});
+test("incomplete weights and vocabularies are not marked as completed models", async (t) => {
+  for (const [payload, reason] of [[data.subarray(0, -1), /Truncated GGUF weights/], [gguf(), /no model weights/]]) {
+    const h = await setup(t, () => new Response(payload));
+    await h.downloads.add(h.body);
+    const job = await h.until((j) => j.status === "failed");
+    assert.match(job.error, reason);
+    await assert.rejects(readFile(join(h.root, h.body.filename)), { code: "ENOENT" });
+  }
 });
 test("transient failures use a bounded retry count, permanent failures stop immediately", async (t) => {
   for (const [status, expected] of [
@@ -120,6 +172,21 @@ test("restart during verification rechecks the supplied digest without another t
   });
   await h.downloads.recover();
   const job = await h.until((j) => j.status === "completed");
+  assert.ok(job.checksumVerified);
+  assert.deepEqual(await readFile(join(h.root, h.body.filename)), data);
+});
+test("resuming a cancelled checksum check verifies locally without re-downloading", async (t) => {
+  const h = await setup(t, () => assert.fail("Unexpected transfer"));
+  const id = "cancelled-verify";
+  const { createHash } = await import("node:crypto");
+  const expectedSha256 = createHash("sha256").update(data).digest("hex");
+  await writeFile(join(h.root, `.orbit-download-${id}.part`), data);
+  await h.store.update((state) => {
+    state.downloadJobs = [{ ...h.body, id, status: "cancelled", verifyPending: true, bytes: data.length, totalBytes: data.length, expectedSha256 }];
+  });
+  await h.downloads.resume(id);
+  const job = await h.until((j) => ["completed", "failed"].includes(j.status));
+  assert.equal(job.status, "completed", job.error);
   assert.ok(job.checksumVerified);
   assert.deepEqual(await readFile(join(h.root, h.body.filename)), data);
 });

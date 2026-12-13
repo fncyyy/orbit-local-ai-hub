@@ -62,11 +62,24 @@ test("streamed imports preserve originals, clean up rejected files and reject in
   await assert.rejects(upload(bytes, { filename: "../bad.gguf" }), { status: 400 });
   await assert.rejects(upload(bytes, { root: context.parent }), { status: 400 });
   await assert.rejects(upload(bytes, {}, { "content-type": "text/plain" }), { status: 415 });
-  await assert.rejects(upload(bytes, {}, { "content-length": String(bytes.length + 1) }), { status: 400 });
+  await assert.rejects(upload(bytes, { filename: "aborted.gguf" }, { "content-length": String(bytes.length + 1) }), { status: 400 });
+  await assert.rejects(upload(bytes.subarray(0, -1), { filename: "truncated.gguf" }), /Truncated GGUF weights/);
   await assert.rejects(upload(Buffer.alloc(100), { filename: "empty.gguf" }), { status: 400 });
   await assert.rejects(upload(gguf(), { filename: "vocabulary.gguf" }), /no model weights/);
   assert.deepEqual(await readFile(saved.path), bytes);
   assert.deepEqual(await readdir(root), ["My model.gguf"]);
+});
+test("imports reject duplicate names before consuming the upload and retain valid metadata-only first shards", async (t) => {
+  const context = await setup(t);
+  const bytes = gguf([...llamaEntries(), ["split.count", 2, 2]]);
+  const filename = "Model-00001-of-00002.gguf";
+  const headers = { "content-type": "application/octet-stream", "content-length": String(bytes.length) };
+  const stream = Readable.from([bytes]);
+  stream.headers = headers;
+  await importModel(stream, { ...context, filename });
+  const duplicate = { headers, [Symbol.asyncIterator]() { assert.fail("Should not consume duplicate upload"); } };
+  await assert.rejects(importModel(duplicate, { ...context, filename }), { status: 409 });
+  assert.deepEqual(await readFile(join(context.root, filename)), bytes);
 });
 test("complete split sets launch from part one only and report missing or substituted parts", async (t) => {
   const { root } = await setup(t);

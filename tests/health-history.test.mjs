@@ -2,6 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHealthHistory } from "../agent/health-history.mjs";
 
+test("idle health polling loads the persisted baseline only once and still saves subsequent transitions", async () => {
+  let reads = 0;
+  const state = {};
+  const disk = { mount: "/", percent: 40 };
+  const monitor = createHealthHistory({
+    store: {
+      load: async () => { reads++; return structuredClone(state); },
+      update: async (fn) => fn(state),
+    },
+    sample: async () => ({ services: [], disks: [{ ...disk }] }),
+  });
+  for (let i = 0; i < 12; i++) await monitor.observe();
+  disk.percent = 95;
+  await monitor.observe();
+  assert.equal(reads, 1);
+  assert.equal(state.healthEvents[0].kind, "warning");
+});
+
 test("health history records transitions, bounded failure logs, recovery, and disk pressure without polling duplicates", async () => {
   const state = {};
   let snapshot = { services: [{ id: "model", name: "Model", state: "running", healthy: true, restartCount: 0, detail: "HTTP 200" }], disks: [{ mount: "/", percent: 50 }] };

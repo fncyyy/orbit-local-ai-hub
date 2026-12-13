@@ -22,6 +22,7 @@ type Job = {
 };
 type Setup = {
   installed: boolean;
+  existingEngine?: boolean;
   eligible: boolean;
   installation: "custom" | "empty" | "incomplete" | "valid";
   issues: string[];
@@ -305,7 +306,7 @@ export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detai
               {data.installation === "incomplete" ? (
                 <>
                   <p role="alert">{data.issues.join(". ")}.</p>
-                  {data.modelProblem?.repairable !== false && (
+                  {!data.existingEngine && data.modelProblem?.repairable !== false && (
                     <button className="setup-submit" disabled={sending} onClick={() => void send("repair")}>
                       Repair installation
                     </button>
@@ -428,11 +429,13 @@ export function EngineSettings({ navigate }: { navigate: (page: string) => void 
         <div>
           <h3>Local AI engine</h3>
           <p>
-            {data.installed
-              ? `llama.cpp ${data.version} · ${data.backend}. Updates restart the model and verify a reply before switching versions.`
-              : "Install the engine and a model to start chatting."}
+            {data.existingEngine
+              ? `llama.cpp ${data.version} · ${data.backend}. Orbit runs this installation in place. Use its original installer for updates.`
+              : data.installed
+                ? `llama.cpp ${data.version} · ${data.backend}. Updates restart the model and verify a reply before switching versions.`
+                : "Install the engine and a model to start chatting."}
           </p>
-          {data.backend === "CUDA" && <p>{flashStatus(data)}</p>}
+          {!data.existingEngine && data.backend === "CUDA" && <p>{flashStatus(data)}</p>}
         </div>
       </header>
       {running && data.job ? (
@@ -459,7 +462,7 @@ export function EngineSettings({ navigate }: { navigate: (page: string) => void 
             <button className="console-primary" disabled={busy} onClick={() => navigate("Setup")}>
               {data.installed ? "Choose a model" : "Set up local AI"}
             </button>
-            {data.installed && (
+            {data.installed && !data.existingEngine && (
               <>
                 {data.modelProblem?.repairable !== false && (
                   <button

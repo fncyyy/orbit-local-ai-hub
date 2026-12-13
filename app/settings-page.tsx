@@ -9,11 +9,10 @@ import { RemoteAccess } from "./remote-access";
 import { DesktopSettings } from "./desktop-settings";
 import { EngineSettings } from "./local-setup";
 import { EnergySettings } from "./energy";
-import { HealthHistory } from "./health-history";
+import { MonitoringHistory } from "./health-history";
 import { BackupSettings } from "./backup-settings";
 import { GatewaySettings } from "./gateway-settings";
 import { CompatibilityDoctor, WorkloadSettings } from "./inference-checks";
-import { ResourceHistory } from "./resource-history";
 import { NotificationSettings } from "./notification-settings";
 import type { RemoteService } from "./orbit-api";
 
@@ -305,8 +304,7 @@ export function SettingsPage({
           if (jobId) navigate("Setup", jobId);
         }}
       />
-      <HealthHistory />
-      <ResourceHistory />
+      <MonitoringHistory />
     </div>
   );
 }

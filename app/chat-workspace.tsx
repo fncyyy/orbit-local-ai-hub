@@ -240,6 +240,17 @@ const ChatMarkdown = memo(function ChatMarkdown({ text, copy }: { text: string; 
   );
 });
 
+// Avoid reparsing the entire chain of thought for every token while it is hidden.
+function ChatReasoning({ message, copy }: { message: ChatMessage; copy: (text: string, label?: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details className="orbit-chat-reasoning" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary>{message.status === "streaming" && !message.content ? "Thinking" : "Reasoning"}</summary>
+      {expanded && <ChatMarkdown text={message.reasoning} copy={copy} />}
+    </details>
+  );
+}
+
 function snapshotPatch(snapshot: ChatStreamSnapshot): Partial<ChatMessage> {
   return {
     content: snapshot.content,
@@ -317,6 +328,10 @@ export function ChatWorkspace({
   const aliasUnavailable = Boolean(conversation && !selectedAlias && !aliasError);
 
   const persist = useCallback(() => {
+    if (persistenceTimer.current !== null) {
+      clearTimeout(persistenceTimer.current);
+      persistenceTimer.current = null;
+    }
     if (storageBlocked.current || !dataRef.current.loaded) return;
     const result = saveChats(browserStorage(), dataRef.current.conversations, dataRef.current.activeId);
     if (mounted.current) setStorageError(result.error);
@@ -326,11 +341,7 @@ export function ChatWorkspace({
     (next: ChatState) => {
       dataRef.current = next;
       if (mounted.current) setState(next);
-      if (!persistenceTimer.current)
-        persistenceTimer.current = setTimeout(() => {
-          persistenceTimer.current = null;
-          persist();
-        }, 250);
+      if (persistenceTimer.current === null) persistenceTimer.current = setTimeout(persist, 250);
     },
     [persist],
   );
@@ -380,17 +391,16 @@ export function ChatWorkspace({
       dataRef.current = next;
       setState(next);
     });
-    const flush = () => persist();
+    // Leaving an idle tab must not overwrite newer history saved by another tab.
+    const flush = () => {
+      if (persistenceTimer.current !== null) persist();
+    };
     document.addEventListener("visibilitychange", flush);
     window.addEventListener("pagehide", flush);
     return () => {
       mounted.current = false;
       document.removeEventListener("visibilitychange", flush);
       window.removeEventListener("pagehide", flush);
-      if (persistenceTimer.current) {
-        clearTimeout(persistenceTimer.current);
-        persistenceTimer.current = null;
-      }
       const active = requestRef.current;
       if (active) {
         active.controller.abort();
@@ -402,7 +412,8 @@ export function ChatWorkspace({
         );
         requestRef.current = null;
       }
-      persist();
+      if (active) persist();
+      else flush();
     };
   }, [persist]);
 
@@ -525,7 +536,7 @@ export function ChatWorkspace({
       }
       const assistant = chatMessage("assistant", "", "streaming");
       const messageId = assistant.id;
-      const next = { ...base, draft: "", updatedAt: new Date().toISOString(), messages: [...base.messages, assistant] };
+      const next = { ...base, updatedAt: new Date().toISOString(), messages: [...base.messages, assistant] };
       updateConversation(base.id, () => next);
       followBottom.current = true;
       setAtBottom(true);
@@ -582,6 +593,7 @@ export function ChatWorkspace({
     const text = current.draft.trim();
     void beginReply({
       ...current,
+      draft: "",
       title: current.title === "New chat" ? conversationTitle(text) : current.title,
       messages: [...current.messages, chatMessage("user", text, "complete")],
     });
@@ -614,20 +626,20 @@ export function ChatWorkspace({
       title: "Delete this chat?",
       detail: `“${item.title}” and all its messages will be removed from this browser. You can undo this briefly from the notification.`,
       label: "Delete chat",
-      confirm: () => removeConversation(item),
+      confirm: () => removeConversation(item.id),
     });
   };
-  const removeConversation = (item: ChatConversation) => {
-    if (requestRef.current?.conversationId === item.id) stopGeneration(false);
+  const removeConversation = (id: string) => {
+    if (requestRef.current?.conversationId === id) stopGeneration(false);
+    // The reply may have progressed or stopped while the delete dialog was open.
+    const item = dataRef.current.conversations.find((chat) => chat.id === id);
+    if (!item) return;
     const remaining = dataRef.current.conversations.filter((chat) => chat.id !== item.id);
     const placeholder = remaining.length ? null : createConversation();
     if (placeholder) remaining.push(placeholder);
-    commit({
-      ...dataRef.current,
-      conversations: remaining,
-      activeId: dataRef.current.activeId === item.id ? remaining[0].id : dataRef.current.activeId,
-    });
-    resetView();
+    const deletingCurrent = dataRef.current.activeId === id;
+    commit({ ...dataRef.current, conversations: remaining, activeId: deletingCurrent ? remaining[0].id : dataRef.current.activeId });
+    if (deletingCurrent) resetView();
     notify(`“${item.title}” deleted`, {
       action: {
         label: "Undo",
@@ -640,7 +652,9 @@ export function ChatWorkspace({
             notify("Chat history is full; the deleted chat could not be restored", { tone: "error" });
             return;
           }
-          commit({ ...current, conversations: [item, ...kept], activeId: item.id });
+          const activeId = requestRef.current?.conversationId ?? item.id;
+          commit({ ...current, conversations: [item, ...kept], activeId });
+          if (mounted.current && activeId !== current.activeId) resetView();
           notify("Chat restored", { tone: "success" });
         },
       },
@@ -720,7 +734,10 @@ export function ChatWorkspace({
         );
         return;
       }
-      commit({ ...dataRef.current, conversations: [...imported, ...dataRef.current.conversations], activeId: imported[0].id });
+      if (!mounted.current) return;
+      const activeId = requestRef.current?.conversationId ?? imported[0].id;
+      commit({ ...dataRef.current, conversations: [...imported, ...dataRef.current.conversations], activeId });
+      if (activeId === imported[0].id) resetView();
       notify(`${countOf(imported.length, "chat")} imported${skipped ? ` · ${skipped} skipped` : ""}`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Chats could not be imported");
@@ -821,7 +838,7 @@ export function ChatWorkspace({
     ? contextUsage({ messages: conversation.messages, draft: conversation.draft, systemPrompt: conversation.settings.systemPrompt, contextTokens })
     : null;
 
-  const visibleChats = searchConversations(state.conversations, historyQuery);
+  const visibleChats = useMemo(() => searchConversations(state.conversations, historyQuery), [state.conversations, historyQuery]);
   const welcome = state.loaded && !conversation?.messages.length && !settingsOpen;
   const lastMessage = conversation?.messages.at(-1);
   const waiting = generating && !lastMessage?.content && !lastMessage?.reasoning;
@@ -1141,7 +1158,7 @@ export function ChatWorkspace({
               Loading your chats…
             </p>
           ) : conversation?.messages.length ? (
-            <div className="orbit-chat-messages">
+            <div className="orbit-chat-messages" key={conversation.id}>
               {conversation.messages.map((message) => (
                 <article
                   className={`orbit-chat-message ${message.role}`}
@@ -1184,12 +1201,7 @@ export function ChatWorkspace({
                     </div>
                   ) : (
                     <>
-                      {message.reasoning && (
-                        <details className="orbit-chat-reasoning">
-                          <summary>{message.status === "streaming" && !message.content ? "Thinking" : "Reasoning"}</summary>
-                          <ChatMarkdown text={message.reasoning} copy={copy} />
-                        </details>
-                      )}
+                      {message.reasoning && <ChatReasoning message={message} copy={copy} />}
                       {message.content ? (
                         message.role === "user" ? (
                           <div className="orbit-chat-user-text">{message.content}</div>
@@ -1245,7 +1257,7 @@ export function ChatWorkspace({
                               <>
                                 <button
                                   type="button"
-                                  disabled={generating || !backendConnected || aliasUnavailable}
+                                  disabled={generating || !backendConnected || aliasUnavailable || Boolean(editingMessage)}
                                   onClick={() => regenerate(message)}
                                 >
                                   <RotateCcw size={13} />

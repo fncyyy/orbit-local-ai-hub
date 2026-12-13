@@ -7,7 +7,61 @@ import { compactHistory, createTelemetryHistory, downsampleHistory, historyValue
 import { DatabaseSync } from "node:sqlite";
 import { sqlitePath } from "../agent/sqlite-database.mjs";
 import { mayPollSlots } from "../agent/idle-policy.mjs";
-import { gpuMeasurement, optionalMeasurement } from "../agent/telemetry.mjs";
+import { cachedSampler, gpuMeasurement, optionalMeasurement } from "../agent/telemetry.mjs";
+
+test("clearing a host sampler immediately detaches both cached and in-flight readings", async () => {
+  const calls = Array.from({ length: 4 }, () => Promise.withResolvers());
+  let samples = 0;
+  const read = cachedSampler(() => calls[samples++].promise, 800, () => 1000);
+  const first = read();
+  read.clear();
+  const second = read();
+  calls[0].resolve("first");
+  assert.equal(await first, "first");
+  const shared = read();
+  calls[1].resolve("second");
+  assert.equal(await second, "second");
+  assert.equal(await shared, "second");
+  assert.equal(samples, 2);
+  read.clear();
+  const slow = read();
+  read.clear();
+  const fresh = read();
+  calls[3].resolve("fresh");
+  assert.equal(await fresh, "fresh");
+  calls[2].resolve("outdated");
+  assert.equal(await slow, "outdated");
+  assert.equal(await read(), "fresh");
+  assert.equal(samples, 4);
+});
+
+test("telemetry keeps actual readings within the current minute and skips malformed or future samples", () => {
+  const now = 10 * MINUTE + 13500;
+  const points = [null, { at: now - 100, values: { cpuPercent: 0 } }, { at: now + 100, values: { cpuPercent: 99 } }];
+  const reading = downsampleHistory(points, "1h", now).points.at(-1);
+  assert.equal(reading.at, 10 * MINUTE);
+  assert.equal(reading.values.cpuPercent.avg, 0);
+});
+
+test("a clock rollback during sampling cannot send future readings to notifications or energy history", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "orbit-history-clock-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let now = 10 * MINUTE;
+  const observed = [];
+  const history = createTelemetryHistory({
+    path: join(directory, "history.json"),
+    now: () => now,
+    sample: async () => {
+      now = 8 * MINUTE;
+      return { cpuPercent: 50 };
+    },
+    onSample: (point) => observed.push(point.at),
+  });
+  await history.observe();
+  assert.deepEqual(observed, []);
+  await history.observe();
+  assert.deepEqual(observed, [8 * MINUTE]);
+});
 
 test("unavailable host measurements remain null instead of failing the entire host sample", () => {
   assert.equal(optionalMeasurement(() => { throw Object.assign(new Error("Sandbox"), { code: "EPERM" }); }), null);

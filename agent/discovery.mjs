@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { access, realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { folderRoots, localRequest, mountRoots, validateModelDirectories } from "./model-folders.mjs";
 import { scanModelFolders, validateModelSelection } from "./model-library.mjs";
+import { findEngines, inspectEngine, registerEngine } from "./existing-engine.mjs";
+import { bindAddresses, connectHost } from "./inference-endpoint.mjs";
 import { httpError } from "./http-error.mjs";
 
 // Only inspect this user's llama-server processes. Never persist or replay
@@ -30,20 +32,44 @@ export function createDiscovery({
   getOwnedPids,
   busy,
   begin,
+  directory,
+  systemSample,
   home = homedir(),
   mounts = mountRoots,
   fetchImpl = fetch,
 }) {
+  let choices = new Map();
+  async function installed(runningPaths) {
+    const engines = await findEngines(home, runningPaths);
+    const registered = new Map();
+    for (const service of getConfig().services) {
+      if (!service.launcher?.configPath) continue;
+      try {
+        const { executable } = JSON.parse(await readFile(service.launcher.configPath, "utf8"));
+        registered.set(await realpath(executable), service.id);
+      } catch {
+        // A missing stack should not hide working installations.
+      }
+    }
+    return engines.map((engine) => ({ ...engine, serviceId: registered.get(engine.executable) }));
+  }
   async function running() {
     const listing = await run("/bin/ps", ["-axww", "-o", "uid=,pid=,comm="]);
     const pids = serverProcesses(listing.stdout, process.getuid(), getOwnedPids());
+    const runningPaths = [];
+    const addresses = bindAddresses();
     const candidates = await Promise.all(
       pids.map(async (pid) => {
         try {
+          const path =
+            process.platform === "linux" ? "/proc/" + pid + "/exe" : (await run("/bin/ps", ["-ww", "-p", String(pid), "-o", "comm="])).stdout.trim();
+          if (isAbsolute(path)) runningPaths.push(path);
           const { stdout } = await run("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="]);
           const port = Number(stdout.match(/(?:^|\s)--port(?:=|\s+)(\d+)(?:\s|$)/)?.[1] ?? 8080);
           if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-          const response = await fetchImpl(`http://127.0.0.1:${port}/props`, { signal: AbortSignal.timeout(2000), redirect: "error" });
+          const host = stdout.match(/(?:^|\s)--host(?:=|\s+)(\S+)/)?.[1];
+          const address = connectHost(addresses.includes(host) ? host : undefined);
+          const response = await fetchImpl(`http://${address}:${port}/props`, { signal: AbortSignal.timeout(2000), redirect: "error" });
           if (!response.ok) {
             await response.body?.cancel();
             return null;
@@ -62,13 +88,21 @@ export function createDiscovery({
               modelPath = null; // Monitoring remains available without a usable local model.
             }
           }
-          return { id: key(pid, port, name, modelPath), name, port, modelPath, watched: getConfig().services.some((s) => s.port === port) };
+          return {
+            id: key(pid, address, port, name, modelPath),
+            name,
+            address,
+            port,
+            modelPath,
+            serviceId: getConfig().services.find((s) => s.port === port)?.id,
+          };
         } catch {
           return null;
         }
       }),
     );
-    return candidates.filter(Boolean);
+    const servers = candidates.filter(Boolean).map((s) => ({ ...s, watched: !!s.serviceId }));
+    return { servers, runningPaths };
   }
   async function list(request) {
     localOnly(request);
@@ -81,37 +115,39 @@ export function createDiscovery({
       const path = join(userHome, suffix);
       if ((await realpath(path).catch(() => null)) === path) libraries.add(path);
     }
-    const [servers, scanned] = await Promise.all([running(), scanModelFolders([...libraries], { nearby })]);
+    const [{ servers, runningPaths }, scanned] = await Promise.all([
+      running().catch(() => ({ servers: [], runningPaths: [] })),
+      scanModelFolders([...libraries], { nearby }),
+    ]);
     const models = scanned.models
       .filter((m) => m.launchable && !servers.some((s) => s.modelPath === m.path))
       .slice(0, 100)
       .map((m) => ({ name: m.filename, id: key(m.path, m.sizeBytes), modelPath: m.path, sizeBytes: m.sizeBytes }));
-    const binaries = [];
-    for (const path of [
-      "/opt/homebrew/bin/llama-server",
-      "/usr/local/bin/llama-server",
-      "/usr/bin/llama-server",
-      join(home, "llama.cpp/build/bin/llama-server"),
-      join(home, ".local/bin/llama-server"),
-    ]) {
-      if (
-        await access(path).then(
-          () => true,
-          () => false,
-        )
-      )
-        binaries.push(path);
-    }
-    return { servers, models, binaries };
+    const engines = await installed(runningPaths);
+    choices = new Map([...models, ...servers, ...engines].map((item) => [item.id, item]));
+    return { servers, models, engines, binaries: engines.map((item) => item.executable) };
   }
-  async function connect(request, { id, mode }) {
+  async function connect(request, { id, mode, modelId }) {
     localOnly(request);
-    if (!["monitor", "manage"].includes(mode) || typeof id !== "string") throw httpError(400, "Choose a discovered installation.");
-    const { servers, models } = await list(request);
-    const match = [...servers, ...models].find((s) => s.id === id);
-    if (!match) throw httpError(409, "The installation changed. Search again to reconnect.");
+    if (!["monitor", "manage", "stack"].includes(mode) || typeof id !== "string") throw httpError(400, "Choose a discovered installation.");
+    const changed = () => httpError(409, "The installation changed. Search again to reconnect.");
+    const selected = choices.get(id);
+    if (!selected) throw changed();
     if (busy()) throw httpError(409, "Wait for active work before connecting.");
+    // Recheck the selected executable and model, without scanning every drive twice.
+    const { servers } = selected.port ? await running().catch(() => ({ servers: [] })) : {};
     const config = getConfig();
+    let match = selected.port ? servers.find((item) => item.id === id) : selected;
+    if (!match) throw changed();
+    let engine;
+    if (mode === "stack") {
+      if (!selected.executable) throw changed();
+      engine = (await installed([selected.executable])).find((item) => item.id === id);
+      if (!engine) throw changed();
+      if (engine.serviceId) return { serviceId: engine.serviceId };
+      match = modelId == null ? null : choices.get(modelId);
+      if (modelId != null && !match?.modelPath) throw changed();
+    } else if (selected.executable) throw changed();
     if (mode === "monitor") {
       if (!match.port || match.watched) throw httpError(409, "This server is already listed or no longer running.");
       const service = {
@@ -122,24 +158,39 @@ export function createDiscovery({
         managed: false,
         userDefined: true,
         port: match.port,
-        health: { url: `http://127.0.0.1:${match.port}/health`, timeoutMs: 1500 },
+        bindHost: match.address,
+        health: { url: `http://${match.address}:${match.port}/health`, timeoutMs: 1500 },
       };
       await persistConfig({ ...config, services: [...config.services, service] });
-      return { monitor: true };
+      return { monitor: true, serviceId: service.id };
     }
-    if (!match.modelPath) throw httpError(409, "This server does not report a usable local model. Import a GGUF in Models.");
+    let model;
+    let modelDirectories = config.modelDirectories ?? [];
+    if (match) {
+      if (!match.modelPath) throw httpError(409, "This server does not report a usable local model. Import a GGUF in Models.");
+      const folder = dirname(match.modelPath);
+      if (!modelDirectories.includes(folder))
+        modelDirectories = await validateModelDirectories([...modelDirectories, folder], { request, configured: modelDirectories }, { home, mounts });
+      try {
+        if ((await realpath(match.modelPath)) !== match.modelPath) throw changed();
+        model = await validateModelSelection(match.modelPath);
+        if (match.sizeBytes != null && model.sizeBytes !== match.sizeBytes) throw changed();
+      } catch {
+        throw changed();
+      }
+    }
+    if (busy() || config !== getConfig()) throw httpError(409, "Wait for active model work and try again.");
+    if (engine) {
+      const checked = await inspectEngine(engine.executable, run);
+      const system = await systemSample();
+      if (config !== getConfig()) throw changed();
+      return registerEngine({ engine: checked, model, modelDirectories, directory, system, getConfig, persistConfig, busy });
+    }
     if (
       config.services.some((s) => !s.localEngine && (s.id === "llama-cpp" || s.launcher)) ||
       (config.inference?.chatUrl && !config.services.some((s) => s.localEngine))
     )
       throw httpError(409, "Orbit will preserve your existing external engine. Use monitor mode instead.");
-    const modelDirectories = await validateModelDirectories(
-      [...new Set([...config.modelDirectories, dirname(match.modelPath)])],
-      { request, configured: config.modelDirectories },
-      { home, mounts },
-    );
-    await validateModelSelection(match.modelPath);
-    if (busy()) throw httpError(409, "Wait for active model work.");
     await persistConfig({ ...config, modelDirectories });
     const job = await begin({ action: "install", localModelPath: match.modelPath });
     return { jobId: job.id };

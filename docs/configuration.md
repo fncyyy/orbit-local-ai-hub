@@ -157,6 +157,19 @@ Custom service definitions can be added or removed only from the host dashboard.
 
 ## Existing installations
 
+On the computer running Orbit, open **Settings → Existing installation →
+Search this computer**. Select a model now or choose one later, then click
+**Add to stack** beside a trusted llama.cpp installation. Orbit checks that
+program and creates a stopped stack on a free loopback port. Open **Services**
+to choose a model or start it. **Inference** lets you switch between stacks.
+
+Use the original installer to update an imported build. Removing its stack
+stops only the process Orbit started and leaves the executable and models in
+place. To track a running server without launching another copy, choose
+**Monitor only**.
+
+### Legacy systemd installations
+
 Keep a backup and read `--help` before migration. `--upgrade` adds the configurable
 launcher to a legacy `llama-cpp` definition while preserving its executable and
 arguments. `--replace-units` replaces differing unit files only after backing them

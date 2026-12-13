@@ -77,7 +77,7 @@ export function createMigration({ directory, launchState, scanModels, begin, get
   return {
     async export(result) {
       const current = await launchState().catch(() => null);
-      if (!current?.service.localEngine) return result;
+      if (!current?.service.localEngine || current.service.localEngine.source === "existing") return result;
       const root = await library();
       const { models } = await scanModels();
       const list = models.filter((m) => m.launchable !== false);

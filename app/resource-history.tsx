@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { orbitRequest, startPolling } from "./orbit-api";
 import { sparklinePath } from "./sparkline.mjs";
 import "./host-monitoring.css";
@@ -27,7 +27,7 @@ function sampleTime(at: number, days: boolean) {
 }
 function HistoryPlot({ metric, history }: { metric: (typeof series)[number]; history: History }) {
   const [cursor, setCursor] = useState<number | null>(null);
-  const stats = history.points.map((point) => point.values[metric.key]);
+  const stats = useMemo(() => history.points.map((point) => point.values[metric.key]), [history, metric]);
   const last = stats.findLastIndex((stat) => stat.avg !== null);
   const index = cursor ?? last;
   const stat = stats[index];
@@ -40,11 +40,14 @@ function HistoryPlot({ metric, history }: { metric: (typeof series)[number]; his
       ...stats.map((item) => item.max ?? 0),
       ...(metric.unit === "MiB" ? history.points.map((point) => point.values.gpuMemoryTotalMiB.max ?? 0) : []),
     );
-  const path = (key: "min" | "avg" | "max") =>
-    sparklinePath(
-      stats.map((item) => (item.complete ? item[key] : null)),
-      { width: 600, height: 100, min: 0, max },
-    );
+  const paths = useMemo(() => {
+    const path = (key: "min" | "avg" | "max") =>
+      sparklinePath(
+        stats.map((item) => (item.complete ? item[key] : null)),
+        { width: 600, height: 100, min: 0, max },
+      );
+    return { min: path("min"), max: path("max"), avg: path("avg") };
+  }, [stats, max]);
   const x = (n: number) => (n / Math.max(1, stats.length - 1)) * 100;
   const y = (average: number) => 100 - Math.min(1, Math.max(0, average / max)) * 100;
   const summary =
@@ -75,9 +78,9 @@ function HistoryPlot({ metric, history }: { metric: (typeof series)[number]; his
           aria-label={`${metric.label} history with average, minimum and maximum. Missing samples break the line.`}
           preserveAspectRatio="none"
         >
-          <path className="history-bound" d={path("min")} />
-          <path className="history-bound" d={path("max")} />
-          <path className="history-average" d={path("avg")} />
+          <path className="history-bound" d={paths.min} />
+          <path className="history-bound" d={paths.max} />
+          <path className="history-average" d={paths.avg} />
           {stats.map((item, i) =>
             item.avg !== null && (!item.complete || (!stats[i - 1]?.complete && !stats[i + 1]?.complete)) ? (
               <circle key={i} className="history-point" cx={x(i) * 6} cy={y(item.avg)} r={2} />
@@ -125,23 +128,17 @@ function HistoryPlot({ metric, history }: { metric: (typeof series)[number]; his
     </figure>
   );
 }
-export function ResourceHistory() {
+export const ResourceHistory = memo(function ResourceHistory({ events }: { events?: Event[] }) {
   const [range, setRange] = useState("1h");
   const [history, setHistory] = useState<History | null>(null);
-  const [events, setEvents] = useState<Event[]>([]);
   const [error, setError] = useState("");
   useEffect(
     () =>
       startPolling(
         60000,
-        (signal) =>
-          Promise.all([
-            orbitRequest<History>(`/api/telemetry/history?range=${range}`, { signal }),
-            orbitRequest<{ events: Event[] }>("/api/health-history", { signal }),
-          ]),
-        ([next, health]) => {
+        (signal) => orbitRequest<History>(`/api/telemetry/history?range=${range}`, { signal }),
+        (next) => {
           setHistory(next);
-          setEvents(health.events);
           setError("");
         },
         (error) => setError(`Resource history unavailable: ${error.message}. Previously loaded values may be stale.`),
@@ -149,9 +146,6 @@ export function ResourceHistory() {
     [range],
   );
   const current = history?.range === range ? history : null;
-  const observed = current ? series.filter((metric) => current.points.some((point) => point.values[metric.key].avg !== null)) : [];
-  const missing = series.filter((metric) => !observed.includes(metric));
-  const markers = current ? events.filter((event) => Date.parse(event.at) >= current.start && Date.parse(event.at) < current.end) : [];
   return (
     <section className="settings-block" id="resource-history" aria-label="Resource history">
       <header>
@@ -175,81 +169,95 @@ export function ResourceHistory() {
         </p>
       )}
       {!current && <p>Waiting for resource history from the host.</p>}
-      {current && (
-        <>
-          <p className="history-caption">{current.bucketMinutes}-minute averages. Hover, drag or use the arrow keys to inspect a reading.</p>
-          <div className="resource-history-grid">
-            {observed.map((metric) => (
-              <HistoryPlot key={range + metric.key} metric={metric} history={current} />
-            ))}
-          </div>
-          {missing.length > 0 && <p className="history-missing">No readings for {missing.map((metric) => metric.label).join(", ")} in this range.</p>}
-          <div className="history-events">
-            <span>Health events</span>
-            <svg viewBox="0 0 600 18" role="img" aria-label={`${markers.length} recorded health events in this range`}>
-              <line x1="0" x2="600" y1="9" y2="9" />
-              {markers.map((event) => {
-                const x = ((Date.parse(event.at) - current.start) / (current.end - current.start)) * 600;
-                return (
-                  <line className="history-event-mark" key={event.id} x1={x} x2={x} y1="1" y2="17">
-                    <title>
-                      {new Date(event.at).toLocaleString()}: {event.title}
-                    </title>
-                  </line>
-                );
-              })}
-            </svg>
-            <details>
-              <summary>{markers.length} recorded events in this range</summary>
-              <ul>
-                {markers.map((event) => (
-                  <li key={event.id}>
-                    <time>{new Date(event.at).toLocaleString()}</time> — {event.title}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
-          <details className="history-data">
-            <summary>Inspect bucket values</summary>
-            <div>
-              <table>
-                <caption>Resource averages; minimum and maximum in parentheses. Incomplete buckets contain gaps.</caption>
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    {series.map((metric) => (
-                      <th key={metric.key}>{metric.label}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {current.points.map((point) => (
-                    <tr key={point.at}>
-                      <th>{new Date(point.at).toLocaleString()}</th>
-                      {series.map((metric) => {
-                        const stat = point.values[metric.key];
-                        return (
-                          <td key={metric.key}>
-                            {format(stat.avg, metric.unit)}
-                            {stat.count > 0 && (
-                              <>
-                                {" "}
-                                ({format(stat.min, metric.unit)}–{format(stat.max, metric.unit)})
-                              </>
-                            )}
-                            {!stat.complete && " · gap"}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        </>
-      )}
+      {current && <HistoryReadings current={current} events={events} />}
     </section>
+  );
+});
+
+export function HistoryReadings({ current, events }: { current: History; events?: Event[] }) {
+  const [showTable, setShowTable] = useState(false);
+  const observed = series.filter((metric) => current.points.some((point) => point.values[metric.key].avg !== null));
+  const missing = series.filter((metric) => !observed.includes(metric));
+  const markers = events ? events.filter((event) => Date.parse(event.at) >= current.start && Date.parse(event.at) < current.end) : [];
+  return (
+    <>
+      <p className="history-caption">{current.bucketMinutes}-minute averages. Hover, drag or use the arrow keys to inspect a reading.</p>
+      <div className="resource-history-grid">
+        {observed.map((metric) => (
+          <HistoryPlot key={current.range + metric.key} metric={metric} history={current} />
+        ))}
+      </div>
+      {missing.length > 0 && <p className="history-missing">No readings for {missing.map((metric) => metric.label).join(", ")} in this range.</p>}
+      {!events ? (
+        <p className="history-missing">Health event markers are unavailable.</p>
+      ) : (
+        <div className="history-events">
+          <span>Health events</span>
+          <svg viewBox="0 0 600 18" role="img" aria-label={`${markers.length} recorded health events in this range`}>
+            <line x1="0" x2="600" y1="9" y2="9" />
+            {markers.map((event) => {
+              const x = ((Date.parse(event.at) - current.start) / (current.end - current.start)) * 600;
+              return (
+                <line className="history-event-mark" key={event.id} x1={x} x2={x} y1="1" y2="17">
+                  <title>
+                    {new Date(event.at).toLocaleString()}: {event.title}
+                  </title>
+                </line>
+              );
+            })}
+          </svg>
+          <details>
+            <summary>{markers.length} recorded events in this range</summary>
+            <ul>
+              {markers.map((event) => (
+                <li key={event.id}>
+                  <time>{new Date(event.at).toLocaleString()}</time> — {event.title}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      )}
+      <details className="history-data" open={showTable} onToggle={(event) => setShowTable(event.currentTarget.open)}>
+        <summary>Inspect bucket values</summary>
+        {showTable && (
+          <div>
+            <table>
+              <caption>Resource averages; minimum and maximum in parentheses. Incomplete buckets contain gaps.</caption>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  {series.map((metric) => (
+                    <th key={metric.key}>{metric.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {current.points.map((point) => (
+                  <tr key={point.at}>
+                    <th>{new Date(point.at).toLocaleString()}</th>
+                    {series.map((metric) => {
+                      const stat = point.values[metric.key];
+                      return (
+                        <td key={metric.key}>
+                          {format(stat.avg, metric.unit)}
+                          {stat.count > 0 && (
+                            <>
+                              {" "}
+                              ({format(stat.min, metric.unit)}–{format(stat.max, metric.unit)})
+                            </>
+                          )}
+                          {!stat.complete && " · gap"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </details>
+    </>
   );
 }

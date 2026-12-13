@@ -12,11 +12,13 @@ export function createHealthHistory({ store, sample, logs, now = () => new Date(
       busy = true;
       try {
         const snapshot = await sample();
-        const state = await store.load();
-        const baseline = previous ?? state.healthSnapshot;
+        // Loading the store clones every saved conversation, benchmark and log.
+        // Only startup needs the persisted baseline. Later samples have it in memory.
+        const state = previous ? null : await store.load();
+        const baseline = previous ?? state?.healthSnapshot;
         const events = [];
         const alerts = [];
-        if (!previous)
+        if (state)
           events.push(
             event(
               "observation",

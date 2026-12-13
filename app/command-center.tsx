@@ -454,13 +454,18 @@ export function CommandCenter() {
     return () => window.clearTimeout(timer);
   }, [active, routeDetail]);
 
-  const canControl = Boolean(connected && service?.managed && !busy);
+  const canControl = Boolean(connected && service?.managed && !service.needsModel && !busy);
   const control = async (action: "start" | "stop" | "restart") => {
     if (!canControl || !service) return;
     setBusy(true);
     try {
-      await orbitPost(`/api/services/${service.id}/${action}`);
-      notify(`Server ${action === "stop" ? "stopped" : action === "restart" ? "restarted" : "started"}`, { tone: "success" });
+      const result = await orbitPost<RemoteService>(`/api/services/${service.id}/${action}`);
+      notify(
+        service.launchable && action !== "stop"
+          ? result.detail
+          : `Server ${action === "stop" ? "stopped" : action === "restart" ? "restarted" : "started"}`,
+        { tone: "success" },
+      );
     } catch (caught) {
       notify((caught as Error).message, { tone: "error", action: { label: "View logs", run: () => navigate("Services") } });
     } finally {
@@ -589,7 +594,9 @@ export function CommandCenter() {
       ? "Set up local AI to start a model."
       : !service.managed
         ? "This model server is started and stopped outside Orbit"
-        : undefined;
+        : service.needsModel
+          ? "Choose a model for this stack first."
+          : undefined;
   const resources = [
     {
       label: "GPU memory",
@@ -790,9 +797,17 @@ export function CommandCenter() {
               <div className="workbench-actions">
                 <button
                   className="console-primary"
-                  onClick={() => navigate(!service ? "Setup" : running || service.localEngine ? "Playground" : "Inference")}
+                  onClick={() => navigate(!service || service.needsModel ? "Setup" : running || service.localEngine ? "Playground" : "Inference")}
                 >
-                  {!service ? "Set up local AI" : running ? "Open chat" : service.localEngine ? "Start chatting" : "Choose a model"}{" "}
+                  {!service
+                    ? "Set up local AI"
+                    : service.needsModel
+                      ? "Choose a model"
+                      : running
+                        ? "Open chat"
+                        : service.localEngine
+                          ? "Start chatting"
+                          : "Choose a model"}{" "}
                   <ArrowUpRight size={16} />
                 </button>
                 {advanced && (

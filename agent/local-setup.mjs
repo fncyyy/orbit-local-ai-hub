@@ -192,7 +192,7 @@ export function createLocalSetup({
     const managed = catalog && path === join(library, catalog.filename);
     const modelProblem = path ? (await checkModel(path, managed)).problem : null;
     if (modelProblem) issues.push(modelProblem.message);
-    else if (!launch?.modelPath && launch) issues.push("The launch settings have no selected model");
+    else if (!launch?.modelPath && launch) issues.push("Choose a model to start using this stack");
     const base = `http://${connectHost(service.bindHost)}:${service.port}`;
     if (
       !service.port ||
@@ -222,6 +222,7 @@ export function createLocalSetup({
     return {
       eligible: eligible(service),
       installed: !!engine,
+      existingEngine: engine?.source === "existing",
       installation: !eligible(service) ? "custom" : !engine ? "empty" : issues.length ? "incomplete" : "valid",
       issues,
       modelProblem,
@@ -291,14 +292,18 @@ export function createLocalSetup({
     if (disk.bavail * disk.bsize < needed + 512 * 1024 ** 2)
       throw new Error("There is not enough free space for this model and engine. Choose a smaller model or free up storage.");
     stage("engine", "Preparing the AI engine");
-    const engine = await install({
-      directory: engines,
-      signal,
-      onProgress: progress,
-      update: action === "update",
-      repair: action === "repair",
-      version: action === "rollback" ? prior.previousVersion : action === "update" ? undefined : (version ?? prior?.version),
-    });
+    const existing = prior?.source === "existing";
+    if (existing && !oldLaunch?.executable) throw httpError(409, "Add this llama.cpp installation again in Settings.");
+    const engine = existing
+      ? { executable: oldLaunch.executable, workingDirectory: oldLaunch.workingDirectory, version: prior.version, backend: prior.backend }
+      : await install({
+          directory: engines,
+          signal,
+          onProgress: progress,
+          update: action === "update",
+          repair: action === "repair",
+          version: action === "rollback" ? prior.previousVersion : action === "update" ? undefined : (version ?? prior?.version),
+        });
     signal.throwIfAborted();
     if (action === "update" && engine.version === prior.version && engine.executable === oldLaunch.executable && alive(old)) {
       job.message = engine.flashReason ? "Your engine is current. The standard CUDA kernels are still in use." : "Your AI engine is up to date.";
@@ -341,6 +346,7 @@ export function createLocalSetup({
         startupTimeoutMs: old?.launcher?.startupTimeoutMs ?? 180000,
       },
       localEngine: {
+        ...(existing ? { source: "existing" } : {}),
         version: engine.version,
         backend: engine.backend,
         flashPairs: engine.flashPairs,
@@ -399,7 +405,7 @@ export function createLocalSetup({
         const localChat = !chatUrl || !old || chatUrl === `http://${connectHost(bindHost)}:${old.port}/v1/chat/completions`;
         await persistConfig({
           ...config,
-          services: [...config.services.filter((item) => item.id !== service.id), service],
+          services: old ? config.services.map((item) => (item.id === service.id ? service : item)) : [...config.services, service],
           inference: { ...config.inference, chatUrl: localChat ? `${base}/v1/chat/completions` : chatUrl },
         });
         await remember(launch).catch((error) => console.error("Could not save launch history", error.message));
@@ -423,6 +429,7 @@ export function createLocalSetup({
     busy: () => !!controller,
     async check() {
       const current = currentService()?.localEngine;
+      if (current?.source === "existing") throw httpError(409, "Update this installation with its original installer.");
       if (!current) throw httpError(409, "Set up a local engine first.");
       const { latestVersion } = await checkEngineUpdate({ directory: engines, signal: AbortSignal.timeout(20000) });
       return { latestVersion, updateAvailable: Number(latestVersion.slice(1)) > Number(current.version.slice(1)) };
@@ -434,6 +441,8 @@ export function createLocalSetup({
       const { action = "install", modelId, localModelPath, additionalModelIds = [] } = options;
       if (controller || busy()) throw httpError(409, "Wait for the current model task to finish and try again.");
       const service = currentService();
+      if (service?.localEngine?.source === "existing" && action !== "install")
+        throw httpError(409, "Update this installation with its original installer.");
       if (!eligible(service)) throw httpError(409, "This installation already has an external engine. Its settings were left untouched.");
       if (
         !["install", "update", "rollback", "repair"].includes(action) ||

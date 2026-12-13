@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createStore } from "../agent/store.mjs";
 import { createModelDownloads, downloadUrl } from "../agent/model-downloads.mjs";
+import { modelGguf } from "./gguf-fixture.mjs";
 
-const bytes = Buffer.from("GGUFfixture-test-payload");
+const bytes = modelGguf();
 async function setup(fetchFile) {
   const root = await mkdtemp(join(tmpdir(), "orbit-download-test-"));
   const store = createStore(join(root, "state.json"));

@@ -1,11 +1,36 @@
 import { randomUUID } from "node:crypto";
-import { link, open, realpath, statfs, unlink } from "node:fs/promises";
+import { link, lstat, open, realpath, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { readGgufMetadata } from "./gguf-metadata.mjs";
 import { httpError } from "./http-error.mjs";
 
+// Check before transferring gigabytes. The final atomic link still guards
+// against another import or download claiming the destination in the meantime.
+export async function checkModelDestination(destination) {
+  try {
+    await lstat(destination);
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  throw httpError(409, "A file with this name already exists. The original was kept.");
+}
+
+export async function checkModelContents(partial, filename) {
+  const { metadata, reason, noWeights } = await readGgufMetadata(partial, { verifyWeights: true });
+  if (metadata) return;
+  if (noWeights) {
+    // llama.cpp can put just metadata in shard one. The hidden .part name
+    // prevents the reader from recognizing this exception on its own.
+    const first = filename.match(/-00001-of-(\d{5})\.gguf$/i);
+    if (first && Number(first[1]) > 1 && (await readGgufMetadata(partial)).metadata?.splitCount === Number(first[1])) return;
+    throw httpError(400, reason);
+  }
+  throw httpError(400, `This is not a GGUF model Orbit can read. ${reason}`);
+}
+
 // Stream from the browser to the destination volume. Keep partial uploads
-// hidden and publish with an atomic no-clobber link after checking the header.
+// hidden and publish with an atomic no-clobber link after checking the weights.
 export async function importModel(request, { root, filename, configured }) {
   if (request.headers["content-type"] !== "application/octet-stream") throw httpError(415, "Choose a GGUF file to import.");
   const length = Number(request.headers["content-length"]);
@@ -15,6 +40,7 @@ export async function importModel(request, { root, filename, configured }) {
   if (!configured.includes(root)) throw httpError(400, "Choose a configured model folder.");
   const directory = await realpath(root);
   const destination = join(directory, filename);
+  await checkModelDestination(destination);
   const partial = join(directory, `.orbit-import-${randomUUID()}.part`);
   const disk = await statfs(directory);
   if (disk.bavail * disk.bsize < length + 256 * 1024 ** 2) throw httpError(409, "Not enough space. Leave at least 256 MB free after import.");
@@ -28,10 +54,7 @@ export async function importModel(request, { root, filename, configured }) {
     }
     if (size !== length) throw httpError(400, "The upload was interrupted. Import the file again.");
     await file.sync();
-    const { metadata, reason } = await readGgufMetadata(partial);
-    if (!metadata) throw httpError(400, `Could not read the GGUF header. ${reason}`);
-    if (!metadata.tensorCount && !(metadata.splitCount > 1 && /-00001-of-\d{5}\.gguf$/i.test(filename)))
-      throw httpError(400, "This GGUF contains no model weights.");
+    await checkModelContents(partial, filename);
     await link(partial, destination);
     return { path: destination, sizeBytes: size };
   } catch (error) {

@@ -98,3 +98,32 @@ test("long replies stream past the previous cumulative character cutoff", async 
   const result = await readChatResponse(streamResponse(chunk + chunk + event({choices:[{delta:{content:"finished"},finish_reason:"stop"}]}) + event("[DONE]"), 65536));
   assert.equal(result.content,part+part+"finished");
 });
+
+test("mixed SSE line endings work even when CRLF spans two reads", async () => {
+  const text = event({ choices: [{ delta: { content: "first" } }] }, "\n\r\n")
+    + event({ choices: [{ delta: { content: " second" }, finish_reason: "stop" }] }, "\r\n\r")
+    + event("[DONE]", "\r\r");
+  for (const size of [1, 2, 3, 64, text.length]) {
+    const reply = await readChatResponse(streamResponse(text, size));
+    assert.equal(reply.content, "first second");
+  }
+});
+
+test("cancelling while consuming a buffered batch stops at the last displayed token", async () => {
+  const controller = new AbortController();
+  const text = event({ choices: [{ delta: { content: "keep" } }] })
+    + event({ choices: [{ delta: { content: " later" }, finish_reason: "stop" }] })
+    + event("[DONE]");
+  const seen = [];
+  await assert.rejects(
+    readChatResponse(streamResponse(text), {
+      signal: controller.signal,
+      onUpdate: ({ content }) => {
+        seen.push(content);
+        controller.abort();
+      },
+    }),
+    (error) => error.cancelled && error.snapshot.content === "keep",
+  );
+  assert.deepEqual(seen, ["keep"]);
+});
