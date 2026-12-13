@@ -164,7 +164,7 @@ unit and `uiTarget`. Existing files are not silently overwritten by setup flags.
 
 ## Access controls
 
-Leave the backend and the dashboard renderer on loopback. Orbit expects a local HTTP `uiTarget` and accepts Tailscale identity headers only from a loopback connection with a login. Direct network listeners require both Basic credentials. Use the private [Tailscale link](desktop.md#remote-access) for remote administration. Anyone who can access the local dashboard can administer the host, so use a trusted computer and keep the raw model port private.
+Leave the backend and the dashboard renderer on loopback. Orbit expects a local HTTP `uiTarget` and accepts Tailscale identity headers only from a loopback connection with a login. Direct network binds configured through `ORBIT_HOST` require both Basic credentials. The separate **Use Tailscale IP** listener verifies the connecting device and account through Tailscale on each request. Use the private [Tailscale link](desktop.md#remote-access) for remote administration. Anyone who can access the local dashboard can administer the host, so use a trusted computer and keep the raw model port private.
 
 Custom service definitions can be added or removed only from the host dashboard. Orbit omits its own `ORBIT_` environment variables when starting a managed service. Use a private key file supported by the service for credentials. Keep secrets out of command arguments, presets and logs. Model requests require the final endpoint URL because Orbit rejects redirects.
 

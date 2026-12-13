@@ -9,3 +9,7 @@
 .remote-access a { overflow-wrap: anywhere; min-width: 0; }
 .remote-access .remote-link a { font-family: var(--font-mono, monospace); font-size: 14px; }
 .remote-access button { display: inline-flex; gap: 7px; align-items: center; }
+.remote-access .remote-recovery { margin-block: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+.remote-access .remote-recovery details { margin-top: 12px; }
+.remote-access .remote-recovery summary { cursor: pointer; }
+.remote-access .remote-recovery code { overflow-wrap: anywhere; }

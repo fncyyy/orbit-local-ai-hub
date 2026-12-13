@@ -12,6 +12,9 @@ type Status = {
   enabled?: boolean;
   url?: string;
   message?: string;
+  mode?: "https" | "direct";
+  operator?: { username: string; canPrompt: boolean };
+  directAvailable?: boolean;
 };
 
 export function RemoteAccess({ notify }: { notify: (message: string) => void }) {
@@ -37,11 +40,11 @@ export function RemoteAccess({ notify }: { notify: (message: string) => void }) 
     };
   }, [busy, status]);
 
-  async function change(enabled?: boolean) {
-    setBusy(enabled === undefined ? "Checking…" : enabled ? "Connecting…" : "Turning off…");
+  async function change(enabled?: boolean, mode?: "direct" | "grant") {
+    setBusy(mode === "grant" ? "Waiting for system approval…" : enabled === undefined ? "Checking…" : enabled ? "Connecting…" : "Turning off…");
     setError("");
     try {
-      const updated = enabled === undefined ? await orbitRequest<Status>(endpoint) : await orbitPost<Status>(endpoint, { enabled });
+      const updated = enabled === undefined ? await orbitRequest<Status>(endpoint) : await orbitPost<Status>(endpoint, { enabled, mode });
       setStatus(updated);
       if (enabled === true && updated.state === "active") notify("Remote access is on");
       if (enabled === false) notify("Remote access is off");
@@ -55,6 +58,9 @@ export function RemoteAccess({ notify }: { notify: (message: string) => void }) 
   const active = status?.state === "active";
   const starting = status?.state === "starting";
   const local = status?.local;
+  const operator = status?.operator;
+  const command = operator ? "sudo tailscale set --operator=" + operator.username : "";
+  const direct = status?.mode === "direct";
   return (
     <section className="settings-block remote-access" id="remote-access" tabIndex={-1}>
       <header>
@@ -64,7 +70,16 @@ export function RemoteAccess({ notify }: { notify: (message: string) => void }) 
         </div>
         {local && (
           <span className={active ? "remote-online" : ""} role="status">
-            {busy || (active ? "Tailscale connected" : starting ? "Connecting…" : status?.enabled ? "Disconnected" : "This computer only")}
+            {busy ||
+              (active
+                ? direct
+                  ? "Tailscale · Direct IP"
+                  : "Tailscale · HTTPS"
+                : starting
+                  ? "Connecting…"
+                  : status?.enabled
+                    ? "Disconnected"
+                    : "This computer only")}
           </span>
         )}
       </header>
@@ -80,9 +95,48 @@ export function RemoteAccess({ notify }: { notify: (message: string) => void }) 
         </div>
       )}
       {status?.message && <p role="status">{status.message}</p>}
-      {local && status?.state === "ready" && (
+      {local && operator && (
+        <div className="remote-recovery">
+          <strong>Allow HTTPS on this computer</strong>
+          <p>
+            Make <b>{operator.username}</b> the Tailscale operator. This replaces any previous operator and lets this Linux user manage Tailscale,
+            including Serve and Funnel, even after Orbit closes.
+          </p>
+          {operator.canPrompt && (
+            <button type="button" className="console-primary" disabled={!!busy} onClick={() => void change(true, "grant")}>
+              Grant permission and retry
+            </button>
+          )}
+          {operator.canPrompt && <p>Approve the one-time system prompt on this computer. Orbit never sees your password.</p>}
+          <details open={!operator.canPrompt}>
+            <summary>Use a terminal instead</summary>
+            <p>Run this once on the host, then choose Retry HTTPS.</p>
+            <div className="remote-link">
+              <code>{command}</code>
+              <button type="button" onClick={() => void copyWithToast(command, "Command", notify)}>
+                <Copy size={15} />
+                Copy command
+              </button>
+            </div>
+          </details>
+        </div>
+      )}
+      {local && status?.directAvailable && (
+        <div className="remote-recovery">
+          <strong>Connect without administrator access</strong>
+          <p>
+            Use a private HTTP link. Tailscale encrypts the connection and Orbit checks your account on every request. Your browser may show “Not
+            secure” and limit some features.
+          </p>
+          <button type="button" disabled={!!busy} onClick={() => void change(true, "direct")}>
+            Use Tailscale IP
+          </button>
+        </div>
+      )}
+      {local && status?.state === "ready" && !status.message && !direct && (
         <p>Give your devices full control of this dashboard over a private HTTPS link. Orbit will reconnect each time it starts.</p>
       )}
+      {active && direct && <p>This HTTP link works over Tailscale. Only devices signed in to your account can connect.</p>}
       {active && (
         <p>
           {local
@@ -95,8 +149,8 @@ export function RemoteAccess({ notify }: { notify: (message: string) => void }) 
       {(local || error) && !starting && (
         <div className="remote-actions">
           {status?.state === "ready" && (
-            <button className="console-primary" disabled={!!busy} onClick={() => void change(true)}>
-              {status.enabled ? "Reconnect" : "Enable Tailscale"}
+            <button className={status.message ? undefined : "console-primary"} disabled={!!busy} onClick={() => void change(true)}>
+              {direct ? "Reconnect IP" : status.message ? "Retry HTTPS" : status.enabled ? "Reconnect" : "Enable Tailscale"}
             </button>
           )}
           {status?.enabled && (
@@ -109,7 +163,7 @@ export function RemoteAccess({ notify }: { notify: (message: string) => void }) 
               Get Tailscale <ExternalLink size={14} />
             </a>
           )}
-          {status?.message?.includes("HTTPS") && (
+          {(status?.message?.includes("HTTPS certificates") || status?.message?.includes("MagicDNS")) && (
             <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
               Tailscale DNS settings <ExternalLink size={14} />
             </a>

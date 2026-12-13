@@ -21,3 +21,15 @@ test("malformed browser history is ignored and unavailable storage does not brea
   const blocked = { getItem: () => { throw Error("blocked"); }, setItem: () => { throw Error("blocked"); } };
   assert.doesNotThrow(() => recordConnectionObservation(false, blocked));
 });
+
+test("HTTP origins can record connection changes when randomUUID is unavailable", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis.crypto, "randomUUID");
+  Object.defineProperty(globalThis.crypto, "randomUUID", { value: undefined, configurable: true });
+  try {
+    const events = recordConnectionObservation(false, { getItem: () => "[]", setItem() {} });
+    assert.match(events[0].id, /^\d+-\d+-\d+-\d+$/);
+  } finally {
+    if (original) Object.defineProperty(globalThis.crypto, "randomUUID", original);
+    else delete globalThis.crypto.randomUUID;
+  }
+});

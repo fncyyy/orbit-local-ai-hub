@@ -37,7 +37,12 @@ You can start, stop and restart configured services remotely. Add and remove cus
 
 Keep the host awake, connected to Tailscale and running Orbit. For unattended use, enable **Launch when I sign in** and **Keep Orbit running in the background**. Orbit remembers your choice on this host and reopens the link when it starts. To disconnect your devices, choose **Turn off remote access** on the host.
 
-If Tailscale denies permission, ask the host administrator to allow your account to use Serve. Installations already configured for [external network access](configuration.md#ubuntu-services) keep their existing access controls.
+If Serve fails, choose a recovery option on the host.
+
+- **Grant permission and retry** on Linux opens the system approval prompt and retries HTTPS. This makes the user running Orbit the [Tailscale operator](https://tailscale.com/docs/reference/tailscale-cli), replacing any previous operator. The permission persists after Orbit closes and allows managing Tailscale, including Serve and Funnel. If a desktop prompt is unavailable, copy the command from **Use a terminal instead**, run it on the host and choose **Retry HTTPS**.
+- **Use Tailscale IP** opens a private HTTP link without an administrator grant. Orbit binds only to the host’s Tailscale IPv4 address and checks each connecting device with Tailscale. Traffic travels through the encrypted tunnel. Browsers may flag the HTTP address as insecure and restrict features such as notifications. The new address has separate browser storage, so earlier chats stay at the original address.
+
+Orbit remembers the selected method. To switch back to HTTPS, turn remote access off and choose **Enable Tailscale** again. Turning off the link does not revoke the Linux operator permission. Installations already configured for [external network access](configuration.md#ubuntu-services) keep their existing access controls.
 
 ## Personalize Orbit
 

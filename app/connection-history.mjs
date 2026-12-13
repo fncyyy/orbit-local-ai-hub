@@ -21,7 +21,12 @@ export function readConnectionHistory(storage) {
 }
 
 // These are browser observations, never assertions that the host crashed.
-export function recordConnectionObservation(connected, storage, now = () => new Date().toISOString(), id = () => crypto.randomUUID()) {
+export function recordConnectionObservation(
+  connected,
+  storage,
+  now = () => new Date().toISOString(),
+  id = () => globalThis.crypto?.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
+) {
   const events = readConnectionHistory(storage);
   if ((!events.length && connected) || events[0]?.connected === connected) return events;
   const next = [{ id: id(), at: now(), connected }, ...events].slice(0, 50);
