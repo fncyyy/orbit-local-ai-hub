@@ -227,6 +227,8 @@ export function createLocalSetup({
       modelProblem,
       version: engine?.version,
       backend: engine?.backend,
+      flashPairs: engine?.flashPairs,
+      flashReason: engine?.flashReason,
       modelId: engine?.modelId,
       usage: engine?.usage ?? "shared",
       previousVersion: engine?.previousVersion,
@@ -294,11 +296,12 @@ export function createLocalSetup({
       signal,
       onProgress: progress,
       update: action === "update",
+      repair: action === "repair",
       version: action === "rollback" ? prior.previousVersion : action === "update" ? undefined : (version ?? prior?.version),
     });
     signal.throwIfAborted();
     if (action === "update" && engine.version === prior.version && engine.executable === oldLaunch.executable && alive(old)) {
-      job.message = "Your AI engine is up to date.";
+      job.message = engine.flashReason ? "Your engine is current. The standard CUDA kernels are still in use." : "Your AI engine is up to date.";
       return;
     }
     if (pending.length || saved) {
@@ -340,6 +343,8 @@ export function createLocalSetup({
       localEngine: {
         version: engine.version,
         backend: engine.backend,
+        flashPairs: engine.flashPairs,
+        flashReason: engine.flashReason,
         modelId: managedId,
         catalogIds: [...owned],
         preference: preference ?? "balanced",

@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { lstat, mkdir, mkdtemp, rename, rm, statfs, unlink } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, rename, rm, statfs, unlink } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { fallbackGpuTelemetry } from "./telemetry.mjs";
 import { readPrivateJson, writePrivateJson } from "./private-json.mjs";
+import { buildCudaFlash, inspectCudaLibrary } from "./cuda-flash.mjs";
 
 const run = promisify(execFile);
 const releases = "https://api.github.com/repos/ggml-org/llama.cpp/releases";
@@ -70,7 +71,7 @@ export function selectEngineBuild(list, { platform, arch, cuda, amd }) {
   if (!["darwin", "linux"].includes(platform) || !["arm64", "x64"].includes(arch))
     throw new Error("Automatic llama.cpp installation supports macOS and Ubuntu on arm64 and x64.");
   const os = platform === "darwin" ? "macos" : "ubuntu";
-  for (const { tag_name: version, assets, draft } of list) {
+  for (const { tag_name: version, target_commitish: commit, assets, draft } of list) {
     if (draft || !isBuildTag(version) || !Array.isArray(assets)) continue;
     const prefix = `llama-${version}-bin-${os}`;
     const asset = (name) => assets.find((item) => item.name === name);
@@ -86,7 +87,7 @@ export function selectEngineBuild(list, { platform, arch, cuda, amd }) {
       for (const runtime of versions) {
         const name = `${prefix}-cuda-${runtime}-${arch}.tar.gz`;
         const pair = [asset(name), asset(`cudart-${name}`)];
-        if (pair.every(Boolean)) return { version, backend: "CUDA", assets: pair };
+        if (pair.every(Boolean)) return { version, backend: "CUDA", assets: pair, commit };
       }
     }
     if (os === "ubuntu" && amd) {
@@ -187,14 +188,44 @@ async function validate(directory, version, backend, signal) {
     const { stdout, stderr } = await run(executable, [option], { cwd: directory, timeout: 60000, signal });
     return stdout + stderr;
   };
-  if (!new RegExp(`(?:build |version: )${version.slice(1)}\\b`).test(await probe("--version")))
+  const identity = await probe("--version");
+  if (!new RegExp(`(?:build |version: )${version.slice(1)}\\b`).test(identity))
     throw new Error("The installed llama.cpp build does not match the requested version");
   if (backend !== "CPU") {
     const devices = await probe("--list-devices");
     const device = { CUDA: /^\s*CUDA\d+:/im, Metal: /^\s*(Metal|MTL)\d+:/im, Vulkan: /^\s*Vulkan\d+:.*(?:AMD|Radeon)/im };
     if (!device[backend]?.test(devices)) backend = "CPU";
   }
-  return { executable, workingDirectory: directory, version, backend };
+  const engine = { executable, workingDirectory: directory, version, backend };
+  if (backend === "CUDA") {
+    engine.commit = identity.match(/\bcommit ([a-f0-9]{7,40})\b/)?.[1];
+    engine.flashPairs = await inspectCudaLibrary(join(directory, "libggml-cuda.so"), signal).catch(() => 0);
+    signal.throwIfAborted();
+  }
+  return engine;
+}
+
+// Build only the matching dynamic CUDA backend. Neither an installed engine
+// nor the verified download is modified until a separate candidate passes.
+export async function expandCuda(engine, { staging, commit, signal, onProgress, compile = buildCudaFlash }) {
+  if (engine.backend !== "CUDA" || engine.flashPairs) return engine;
+  const limited = (flashReason) => ({ ...engine, flashReason });
+  try {
+    if (!engine.commit || !/^[0-9a-f]{40}$/.test(commit) || !commit.startsWith(engine.commit)) return limited("source");
+    const result = await compile({ staging, version: engine.version, commit, signal, onProgress });
+    signal.throwIfAborted();
+    if (!result.path) return limited(result.reason);
+    await onProgress({ message: "Verifying CUDA kernels and GPU access", bytes: 0, totalBytes: 0 });
+    const candidate = join(staging, "candidate");
+    await cp(engine.workingDirectory, candidate, { recursive: true, verbatimSymlinks: true, filter: (path) => basename(path) !== "libggml-cuda.so" });
+    await rename(result.path, join(candidate, "libggml-cuda.so"));
+    const tested = await validate(candidate, engine.version, "CUDA", signal);
+    if (tested.backend !== "CUDA" || !tested.flashPairs || tested.flashPairs !== result.pairs) return limited("validation");
+    return tested;
+  } catch {
+    signal.throwIfAborted();
+    return limited("build");
+  }
 }
 
 async function state(directory) {
@@ -210,9 +241,9 @@ export async function checkEngineUpdate({ directory, signal = new AbortControlle
   return { currentVersion, latestVersion, updateAvailable: !currentVersion || Number(currentVersion.slice(1)) < Number(latestVersion.slice(1)) };
 }
 
-export async function installEngine({ directory, signal, onProgress = () => {}, update = false, version }) {
+export async function installEngine({ directory, signal, onProgress = () => {}, update = false, repair = false, version }) {
   if (version != null && !isBuildTag(version)) throw new Error("Invalid llama.cpp build number");
-  signal = AbortSignal.any([AbortSignal.timeout(30 * 60 * 1000), ...(signal ? [signal] : [])]);
+  signal = AbortSignal.any([AbortSignal.timeout(90 * 60 * 1000), ...(signal ? [signal] : [])]);
   signal.throwIfAborted();
   directory = resolve(directory);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -220,7 +251,7 @@ export async function installEngine({ directory, signal, onProgress = () => {}, 
   const publish = async (engine, folder, backend) => {
     signal.throwIfAborted();
     index.currentVersion = engine.version;
-    index.builds[engine.version] = { folder, backend };
+    index.builds[engine.version] = { folder, backend, flashPairs: engine.flashPairs, flashReason: engine.flashReason };
     await writePrivateJson(join(directory, "managed-engine.json"), index);
     return engine;
   };
@@ -234,6 +265,23 @@ export async function installEngine({ directory, signal, onProgress = () => {}, 
   version ??= index.currentVersion;
   const cached = index.builds[version];
   const prefix = `${process.platform}-${process.arch}-`;
+  const checkCoverage = (engine) => {
+    signal.throwIfAborted();
+    if (update && index.builds[index.currentVersion]?.flashPairs && !engine.flashPairs)
+      throw new Error("Couldn’t verify all CUDA Flash Attention kernels. Your previous engine was kept.");
+  };
+  const activate = async (engine, staging, backend) => {
+    checkCoverage(engine);
+    const folder = `${prefix}${engine.version}-${staging.slice(-6)}`;
+    const workingDirectory = join(directory, folder);
+    await rename(engine.workingDirectory, workingDirectory);
+    try {
+      return await publish({ ...engine, workingDirectory, executable: join(workingDirectory, "llama-server") }, folder, backend);
+    } catch (error) {
+      await rm(workingDirectory, { recursive: true, force: true });
+      throw error;
+    }
+  };
   if (
     cached &&
     ["CPU", "Metal", "CUDA", "Vulkan"].includes(cached.backend) &&
@@ -242,8 +290,29 @@ export async function installEngine({ directory, signal, onProgress = () => {}, 
     await onProgress({ message: `Checking llama.cpp ${version}`, bytes: 0, totalBytes: 0 });
     const cachedEngine = await validate(join(directory, cached.folder), version, cached.backend, signal).catch(() => null);
     signal.throwIfAborted();
-    if (cachedEngine && !(update && ["Vulkan", "CUDA"].includes(build?.backend) && cached.backend !== build.backend))
+    if (repair && cachedEngine?.backend === "CPU" && cached.backend === "CPU" && (await cudaVersion(signal))) {
+      build = await getBuild(version, signal).catch(() => null);
+      signal.throwIfAborted();
+    }
+    if (cachedEngine && !((update || repair) && ["Vulkan", "CUDA"].includes(build?.backend) && cached.backend !== build.backend)) {
+      if (cachedEngine.backend === "CUDA" && !cachedEngine.flashPairs) {
+        cachedEngine.flashReason = cached.flashReason;
+        if (repair || update) {
+          const staging = await mkdtemp(join(directory, ".install-"));
+          try {
+            const commit = build?.version === version ? build.commit : (await releaseList(version, signal).catch(() => []))[0]?.target_commitish;
+            signal.throwIfAborted();
+            const expanded = await expandCuda(cachedEngine, { staging, commit, signal, onProgress });
+            if (expanded.flashPairs) return await activate(expanded, staging, "CUDA");
+            cachedEngine.flashReason = expanded.flashReason;
+          } finally {
+            await rm(staging, { recursive: true, force: true });
+          }
+        }
+      }
+      checkCoverage(cachedEngine);
       return index.currentVersion === version ? cachedEngine : publish(cachedEngine, cached.folder, cached.backend);
+    }
   }
 
   await onProgress({ message: "Preparing llama.cpp", bytes: 0, totalBytes: 0 });
@@ -272,16 +341,8 @@ export async function installEngine({ directory, signal, onProgress = () => {}, 
     }
     await onProgress({ message: "Testing llama.cpp", bytes, totalBytes });
     const engine = await validate(payload, build.version, build.backend, signal);
-    signal.throwIfAborted();
-    const folder = `${prefix}${build.version}-${staging.slice(-6)}`;
-    const workingDirectory = join(directory, folder);
-    await rename(payload, workingDirectory);
-    try {
-      return await publish({ ...engine, workingDirectory, executable: join(workingDirectory, "llama-server") }, folder, build.backend);
-    } catch (error) {
-      await rm(workingDirectory, { recursive: true, force: true });
-      throw error;
-    }
+    const expanded = await expandCuda(engine, { staging, commit: build.commit, signal, onProgress });
+    return await activate(expanded, staging, build.backend);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

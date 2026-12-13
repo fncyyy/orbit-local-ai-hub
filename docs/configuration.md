@@ -182,3 +182,25 @@ before running it against an installation. They are not run by CI or local start
 Set `ORBIT_VERIFY_URL` for another backend and `ORBIT_VERIFY_SERVICE_ID` when its
 inference service ID differs. Verification identity headers are trusted only on the
 loopback Serve backend; they are not authentication for a public reverse proxy.
+
+## CUDA Flash Attention
+
+On Ubuntu with an NVIDIA GPU, Orbit checks the managed llama.cpp CUDA library
+for Flash Attention kernels covering every supported key and value cache pair.
+If the release only includes a subset, Orbit automatically builds the CUDA
+backend for the visible GPUs with `GGML_CUDA_FA=ON` and
+`GGML_CUDA_FA_QUANTS=all`. It keeps the official server and CUDA runtime.
+
+The optional build takes several minutes and needs Git, CMake 3.24 or newer,
+Ninja, GNU binutils, a compatible C++ compiler and the NVIDIA CUDA toolkit
+with nvcc (12 or newer). Allow at least 4 GiB of free disk space and 3 GiB
+of available RAM. Orbit checks the release and source revisions, inspects
+the compiled kernel pairs and tests GPU detection in a staging folder.
+
+**Settings → Local AI engine** shows the result. If the tools are unavailable
+or the build fails, a new installation uses the standard CUDA kernels.
+Choose **Repair installation** to retry or upgrade an existing installation.
+An engine update that would drop verified full coverage keeps the prior engine.
+Cached builds work offline. Changing the cache types is optional. The available
+kernel pairs depend on the llama.cpp release, and models can impose additional
+restrictions. CPU, Metal and Vulkan use their own implementations.

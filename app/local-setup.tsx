@@ -29,6 +29,8 @@ type Setup = {
   version?: string;
   previousVersion?: string;
   backend?: string;
+  flashPairs?: number;
+  flashReason?: string;
   modelId?: string | null;
   usage?: ComputerUse;
   system: { cpu: string; physicalCores?: number; memory: number; gpu?: string; acceleration?: string };
@@ -390,6 +392,19 @@ export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detai
   );
 }
 
+function flashStatus(data: Setup) {
+  if (data.flashPairs) return `Flash Attention · All ${data.flashPairs} supported K/V cache pairs compiled.`;
+  const reason = {
+    tools: "Full coverage needs the CUDA toolkit, a C++ compiler, Git, CMake, Ninja and binutils.",
+    space: "Free up 4 GiB of temporary disk space.",
+    memory: "Free up at least 3 GiB of memory.",
+    source: "Orbit couldn’t verify the matching llama.cpp source.",
+    build: "Orbit couldn’t finish compiling the extra kernels.",
+    validation: "The compiled kernels didn’t pass the GPU check.",
+  }[data.flashReason ?? ""];
+  return `Standard CUDA kernels. ${reason ?? ""} Choose Repair to build all Flash Attention cache pairs. This can take several minutes.`;
+}
+
 export function EngineSettings({ navigate }: { navigate: (page: string) => void }) {
   const { data, running, send, sending, error } = useSetup();
   const [check, setCheck] = useState("");
@@ -417,6 +432,7 @@ export function EngineSettings({ navigate }: { navigate: (page: string) => void 
               ? `llama.cpp ${data.version} · ${data.backend}. Updates restart the model and verify a reply before switching versions.`
               : "Install the engine and a model to start chatting."}
           </p>
+          {data.backend === "CUDA" && <p>{flashStatus(data)}</p>}
         </div>
       </header>
       {running && data.job ? (
