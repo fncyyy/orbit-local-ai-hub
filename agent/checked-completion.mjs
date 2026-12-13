@@ -9,6 +9,7 @@ export async function collectCheckedCompletion({ body, prepared, signal, target,
   const started = performance.now();
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(300_000)]);
   const upstream = await fetchImpl(target, {
+    redirect: "error",
     method: "POST",
     signal: timeout,
     headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },

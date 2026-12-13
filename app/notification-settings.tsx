@@ -123,9 +123,7 @@ export function NotificationSettings() {
             {secrets[key] === "" && <span>Will be cleared when saved</span>}
           </div>
         ))}
-        <p>
-          Saved URLs and tokens are masked and excluded from settings backups. Empty replacement fields keep saved values; use Clear to remove one.
-        </p>
+        <p>Saved URLs and tokens stay out of backups. Changing the ntfy URL clears its saved token. Enter a new token if the new topic needs one.</p>
       </fieldset>
       <fieldset disabled={!saved || busy}>
         <legend>Events to send</legend>

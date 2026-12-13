@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
-import { Folder, Plus, Save, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Compass, Folder, Plus, Save, Trash2 } from "lucide-react";
 import { orbitRequest } from "./orbit-api";
 import { FolderPicker } from "./model-import";
 import { ExistingInstall, ModelPreferences } from "./everyday";
@@ -21,7 +21,9 @@ type Recording = { telemetry: boolean; capturePrompts: boolean; captureBackend: 
 // Settings is one long page; these jump to its sections in page order.
 const SECTIONS = [
   ["appearance", "Appearance"],
+  ["engine", "Local AI engine"],
   ["remote-access", "Remote access"],
+  ["desktop", "Desktop"],
   ["import", "Existing installation"],
   ["gateway", "Gateway"],
   ["notifications", "Notifications"],
@@ -34,6 +36,52 @@ const SECTIONS = [
   ["health-history", "Health"],
   ["resource-history", "Resources"],
 ] as const;
+function SettingsNavigation() {
+  const nav = useRef<HTMLElement>(null);
+  const [sections, setSections] = useState<(typeof SECTIONS)[number][]>([]);
+  useEffect(() => {
+    const element = nav.current!;
+    const workspace = element.parentElement!;
+    // Desktop, engine and advanced sections can appear after the first render.
+    const sync = () => setSections(SECTIONS.filter(([id]) => workspace.querySelector("#" + id)));
+    const observer = new MutationObserver(sync);
+    observer.observe(workspace, { childList: true });
+    sync();
+    const resize = new ResizeObserver(() => workspace.style.setProperty("--jump-height", element.offsetHeight + "px"));
+    resize.observe(element);
+    return () => {
+      observer.disconnect();
+      resize.disconnect();
+    };
+  }, []);
+  const jump = (id: string) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
+  };
+  return (
+    <nav ref={nav} className="settings-jump" aria-label="Settings sections">
+      {sections.map(([id, label]) => (
+        <button key={id} type="button" onClick={() => jump(id)}>
+          {label}
+        </button>
+      ))}
+      <select aria-label="Jump to a settings section" value="" onChange={(event) => jump(event.target.value)}>
+        <option value="" disabled>
+          Jump to section…
+        </option>
+        {sections.map(([id, label]) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </nav>
+  );
+}
+
 const snapshot = (folders: string[], recording: Recording | null) => JSON.stringify([folders, recording]);
 export function SettingsPage({
   notify,
@@ -41,10 +89,12 @@ export function SettingsPage({
   navigate,
   advanced,
   toggleAdvanced,
+  startTour,
   detail,
 }: {
   advanced: boolean;
   toggleAdvanced?: () => void;
+  startTour: () => void;
   detail?: string | null;
   navigate: (page: string, detail?: string | null) => void;
   notify: (message: string) => void;
@@ -100,18 +150,18 @@ export function SettingsPage({
           <h2>Settings</h2>
           <p>Manage Orbit, your models and how they run.</p>
         </div>
-        <button className="advanced-switch" role="switch" aria-checked={advanced} onClick={toggleAdvanced}>
-          <i />
-          Advanced mode
-        </button>
-      </div>
-      <nav className="settings-jump" aria-label="Settings sections">
-        {SECTIONS.filter(([id]) => technical || !["gateway", "gpu-workload", "compatibility", "recording"].includes(id)).map(([id, label]) => (
-          <button type="button" key={id} onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-            {label}
+        <div className="settings-actions">
+          <button type="button" onClick={startTour} aria-haspopup="dialog">
+            <Compass size={16} />
+            Quick tour
           </button>
-        ))}
-      </nav>
+          <button className="advanced-switch" role="switch" aria-checked={advanced} onClick={toggleAdvanced}>
+            <i />
+            Advanced mode
+          </button>
+        </div>
+      </div>
+      <SettingsNavigation />
       <section id="appearance" className="settings-block appearance-settings" tabIndex={-1}>
         <h3>Appearance</h3>
         <AppearanceControls />

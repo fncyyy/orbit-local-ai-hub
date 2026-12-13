@@ -376,3 +376,16 @@ test("an alias captured on another stack launches that stack with the serving st
   assert.equal((await loader({ alias: "bonsai", signal })).upstreamModel, "bonsai");
   assert.deepEqual(calls, [["validate", "bonsai-llama-cpp"], ["idle", "llama-cpp"], ["launch", "bonsai-llama-cpp", "llama-cpp"]]);
 });
+
+test("the gateway never replays a prompt across an upstream redirect", async t => {
+  const paths = [];
+  const env = await setup(t, (req,res) => {
+    paths.push(req.url);
+    req.resume();
+    if (req.url === "/other") return res.end();
+    res.writeHead(307, {location: "/other"}).end();
+  });
+  const result = await env.call({model: "current", messages:[{role:"user", content:"fixture"}]});
+  assert.equal(result.status,502);
+  assert.deepEqual(paths, ["/v1/chat/completions"]);
+});

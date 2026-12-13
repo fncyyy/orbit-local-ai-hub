@@ -120,3 +120,17 @@ test("sustained GPU heat needs contiguous observations; missing values, gaps and
   await notifications.flush(); assert.equal(deliveries, 1);
   sample(90); await notifications.flush(); assert.equal(deliveries, 2);
 });
+
+test("ntfy tokens stay bound to the saved topic and require HTTPS outside loopback", async t => {
+  const { notifications, path } = await fixture(t);
+  await notifications.configure({ntfyUrl: "https://notify.example.test/topic", ntfyToken: "fixture"});
+  await notifications.configure({events: ["jobFailed"]});
+  assert.equal((await notifications.publicState()).ntfyToken, "••••••");
+  const changed = await notifications.configure({ntfyUrl: "https://other.example.test/topic"});
+  assert.equal(changed.ntfyToken, "");
+  assert.equal(JSON.parse(await readFile(path, "utf8")).ntfyToken, "");
+  await assert.rejects(notifications.configure({ntfyUrl: "http://notify.example.test/topic", ntfyToken: "fixture"}), /HTTPS/);
+  const replacement = await notifications.configure({ntfyUrl: "https://other.example.test/topic2", ntfyToken: "replacement"});
+  assert.equal(replacement.ntfyToken, "••••••");
+  assert.equal((await notifications.configure({ntfyUrl: ""})).ntfyToken, "");
+});

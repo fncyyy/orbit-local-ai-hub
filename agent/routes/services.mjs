@@ -1,12 +1,20 @@
+import { localRequest } from "../model-folders.mjs";
 import { httpError } from "../http-error.mjs";
 import { json, readJsonBody } from "../http-utils.mjs";
+
+function requireHost(request) {
+  if (!localRequest(request)) throw httpError(403, "Add or remove custom services on the computer running Orbit.");
+}
 
 export const createServicesHandler =
   ({ serviceSample, createService }) =>
   async (request, response, url) => {
     if (request.method === "GET" && url.pathname === "/api/services")
       return json(response, 200, { services: await serviceSample(), sampledAt: new Date().toISOString() });
-    if (request.method === "POST" && url.pathname === "/api/services") return json(response, 201, await createService(await readJsonBody(request)));
+    if (request.method === "POST" && url.pathname === "/api/services") {
+      requireHost(request);
+      return json(response, 201, await createService(await readJsonBody(request)));
+    }
     return false;
   };
 
@@ -33,7 +41,10 @@ export const createServiceActionHandler =
     if (serviceMatch) {
       const id = decodeURIComponent(serviceMatch[1]);
       const action = serviceMatch[2];
-      if (request.method === "DELETE" && !action) return json(response, 200, await removeService(id));
+      if (request.method === "DELETE" && !action) {
+        requireHost(request);
+        return json(response, 200, await removeService(id));
+      }
       if (request.method === "GET" && action === "logs") return json(response, 200, { id, logs: await serviceLogs(id) });
       if (request.method === "POST" && action) {
         // Stop is the kill switch: it must work while a request loops or a job is mid-run, so it cancels

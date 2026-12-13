@@ -78,3 +78,14 @@ test("sampling sliders round trip existing presets and preserve quoted arguments
   assert.throws(()=>samplingArguments("--temp --top-k 1"),/number/);
   assert.throws(()=>samplingArguments("--alias 'unfinished"),/unfinished/);
 });
+
+test("credential flags stay out of public launch commands and new form submissions", () => {
+  const args = ["--api-key", "private-value", "--hf-token=private-value", "--temp", "0.5"];
+  const view = publicLaunchConfig({ ...current, args, extraArgs: args });
+  assert.doesNotMatch(JSON.stringify(view), /private-value/);
+  assert.equal(args[1], "private-value");
+  assert.match(view.displayCommand, /--temp 0.5/);
+  const base = {modelPath: "/models/test.gguf", context: 4096, gpuLayers: 1, threads: 2, batch: 256, microBatch: 128};
+  assert.throws(() => createLlamaLaunchConfig({...base, extraArgs: args}, current, 8080), /credentials/);
+  assert.doesNotThrow(() => createLlamaLaunchConfig({...base, extra: "--api-key-file /private/key"}, current, 8080));
+});

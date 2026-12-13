@@ -1,3 +1,4 @@
+import { browserHeaders } from "./agent/http-security.mjs";
 import vinext from "vinext";
 import { defineConfig } from "vite";
 
@@ -14,6 +15,7 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     strictPort: true,
+    cors: false,
     ...(isCodexSeatbeltSandbox ? { watch: { useFsEvents: false, usePolling: true } } : {}),
     ...(devBackend
       ? {
@@ -29,5 +31,18 @@ export default defineConfig({
         }
       : {}),
   },
-  plugins: [vinext()],
+  plugins: [
+    {
+      name: "orbit-dev-security-headers",
+      enforce: "pre",
+      configureServer(server) {
+        // Vinext renders HTML before Vite applies its static asset headers.
+        server.middlewares.use((_request, response, next) => {
+          for (const [name, value] of Object.entries(browserHeaders)) response.setHeader(name, value);
+          next();
+        });
+      },
+    },
+    vinext(),
+  ],
 });

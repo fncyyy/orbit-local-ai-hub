@@ -63,6 +63,7 @@ import { appendSample } from "./sparkline.mjs";
 import { HostAlertsBadge } from "./host-alerts-badge";
 import type { HostAlert } from "./host-alerts.mjs";
 import { hostAlerts, raisedAlerts } from "./host-alerts.mjs";
+import { QuickTour, useQuickTour } from "./quick-tour";
 import { ShortcutHelp } from "./shortcut-help";
 import type { PendingShortcut, ShortcutAction } from "./shortcuts.mjs";
 import { shortcutAction } from "./shortcuts.mjs";
@@ -81,6 +82,7 @@ const pages = [
   { name: "Settings", icon: Settings },
 ];
 type Snapshot = {
+  canEditServices: boolean;
   system: SystemTelemetry;
   services: RemoteService[];
   runtime: InferenceRuntimeStatus | null;
@@ -92,6 +94,7 @@ type SessionEvent = { id: string; at: string; kind: "info" | "success" | "warnin
 const SETTINGS_SECTIONS: Record<string, string> = {
   import: "import",
   appearance: "appearance",
+  "remote-access": "remote-access",
   engine: "engine",
   backup: "backup",
   desktop: "desktop",
@@ -224,6 +227,8 @@ export function CommandCenter() {
     setRouteDetailState(detail);
   }, []);
   const checkingProfile = useSetupEntry(navigate);
+  const setupOpen = active === "Setup" || (active === "Playground" && connected && !service);
+  const tour = useQuickTour(!checkingProfile && connected && !setupOpen);
   const openChat = (intent: ChatIntent) => {
     requestChatIntent(intent);
     navigate("Playground");
@@ -378,7 +383,7 @@ export function CommandCenter() {
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector(".local-setup")) return;
+      if (document.querySelector(".local-setup, .quick-tour[open]")) return;
       if (isPaletteShortcut(event)) {
         event.preventDefault();
         setPaletteOpen((value) => !value);
@@ -635,8 +640,7 @@ export function CommandCenter() {
       trend: "",
     },
   ];
-  if (active === "Setup" || (active === "Playground" && connected && !service))
-    return <LocalSetup navigate={navigate} jobId={active === "Setup" ? routeDetail : null} />;
+  if (setupOpen) return <LocalSetup navigate={navigate} jobId={active === "Setup" ? routeDetail : null} />;
   return (
     <main
       className="app-shell console session-console"
@@ -976,6 +980,7 @@ export function CommandCenter() {
             key={active}
             chatHeader={chatHeader}
             advanced={advanced}
+            startTour={tour.open}
             toggleAdvanced={toggleAdvanced}
             page={active}
             routeDetail={routeDetail}
@@ -986,6 +991,7 @@ export function CommandCenter() {
             notify={notify}
             backendConnected={connected}
             inferenceService={connected ? service : null}
+            canEditServices={connected && snapshot?.canEditServices}
             remoteServices={snapshot?.services}
             systemTelemetry={system}
             runtimeStatus={runtime}
@@ -993,6 +999,7 @@ export function CommandCenter() {
         )}
       </section>
       {appearanceOpen && <AppearanceDialog close={() => setAppearanceOpen(false)} />}
+      {tour.visible && <QuickTour close={tour.close} navigate={navigate} />}
       {helpOpen && <ShortcutHelp close={() => setHelpOpen(false)} />}
       <DialogHost />
       {paletteOpen && <CommandPalette build={buildCommands} close={() => setPaletteOpen(false)} />}

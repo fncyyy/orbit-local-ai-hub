@@ -61,7 +61,8 @@ between samples can be missed.
 ## Set up notifications
 
 In **Settings → Notifications**, enter an ntfy topic URL and optional token,
-an HTTP(S) webhook, or both. Select events and choose **Send test**. Webhooks
+an HTTP(S) webhook, or both. Tokens require HTTPS or localhost. Changing the
+topic URL clears the saved token. Select events and choose **Send test**. Webhooks
 receive JSON and ntfy receives plain text. Both omit prompts, answers, logs
 and raw errors. Settings shows the latest delivery result.
 

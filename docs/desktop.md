@@ -19,6 +19,12 @@ Orbit listens on `127.0.0.1` and prefers port 9475. If that port is in use, Orbi
 2. Orbit checks the files, chooses settings for the available hardware and tests a real reply. If loading fails it tries lower memory settings. You can close the tab during setup and reopen Orbit to see progress. After a cancellation, **Try again** reuses verified files and resumes a partial model download when the server allows it.
 3. When Chat opens, send a message. Orbit can start your saved model again on demand. To switch, select **Choose a model** from the model menu in Chat. If you skipped setup, open **Models → Get a model**.
 
+## Quick tour
+
+When you first enter the workspace, a four-step tour points out Chat, Models, Inference and Settings. Use **Skip tour** or Escape to dismiss it. The browser remembers your choice. Choose **Settings → Quick tour** to replay it.
+
+On smaller screens, use **Jump to section** at the top of Settings. The list includes the sections available in your current mode.
+
 ## Remote access
 
 1. Install [Tailscale](https://tailscale.com/download) on the computer running Orbit and on your phone or other computer. Sign in with the same account on both devices.
@@ -26,6 +32,8 @@ Orbit listens on `127.0.0.1` and prefers port 9475. If that port is in use, Orbi
 3. Choose **Copy link** and open the HTTPS address on your other device. You can chat, switch models and manage the host. Chat history stays in each browser.
 
 Remote access starts off. Orbit checks the Tailscale login on every remote request. Other users and tagged devices cannot use this link. Your [Tailscale access rules](https://tailscale.com/docs/features/tailscale-serve) must also allow the connection. Orbit uses a free Serve port from 9475 to 9499 and leaves the llama.cpp bind address unchanged.
+
+You can start, stop and restart configured services remotely. Add and remove custom service commands directly on the host.
 
 Keep the host awake, connected to Tailscale and running Orbit. For unattended use, enable **Launch when I sign in** and **Keep Orbit running in the background**. Orbit remembers your choice on this host and reopens the link when it starts. To disconnect your devices, choose **Turn off remote access** on the host.
 

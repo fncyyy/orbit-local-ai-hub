@@ -2,7 +2,8 @@ import { bindAddresses } from "../inference-endpoint.mjs";
 import { httpError } from "../http-error.mjs";
 import { launchIdleSeconds, validateIdleSeconds, withIdlePolicy } from "../idle-policy.mjs";
 import { json, readJsonBody, requireString } from "../http-utils.mjs";
-import { publicLaunchConfig, createLlamaLaunchConfig } from "../inference-launch.mjs";
+import { requirePublicArguments } from "../credentials.mjs";
+import { publicLaunchConfig, createLlamaLaunchConfig, parseLaunchArguments } from "../inference-launch.mjs";
 import { migrateLaunchPreset } from "../launch-presets.mjs";
 import { randomUUID } from "node:crypto";
 
@@ -134,6 +135,8 @@ export const createPresetsHandler =
     }
     if (request.method === "POST" && url.pathname === "/api/presets") {
       const body = await readJsonBody(request);
+      requirePublicArguments(parseLaunchArguments(body.settings?.extra));
+      if (Array.isArray(body.settings?.extraArgs)) requirePublicArguments(body.settings.extraArgs.map(String));
       const preset = {
         id: randomUUID(),
         createdAt: new Date().toISOString(),

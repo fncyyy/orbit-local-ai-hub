@@ -88,6 +88,8 @@ function useEscape(active: boolean, close: () => void) {
 type SharedProps = {
   advanced?: boolean;
   toggleAdvanced?: () => void;
+  startTour: () => void;
+  canEditServices?: boolean;
   running: boolean;
   setRunning: (value: boolean) => void;
   onNavigate: (page: string, detail?: string | null) => void;
@@ -1645,7 +1647,12 @@ const toServiceItem = (service: RemoteService): ServiceItem => ({
   activeInference: service.activeInference,
 });
 
-function Services({ notify, backendConnected, remoteServices }: Pick<SharedProps, "notify" | "backendConnected" | "remoteServices">) {
+function Services({
+  notify,
+  backendConnected,
+  remoteServices,
+  canEditServices,
+}: Pick<SharedProps, "notify" | "backendConnected" | "remoteServices" | "canEditServices">) {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = usePersistentState("services.filter", "All services");
@@ -1808,9 +1815,11 @@ function Services({ notify, backendConnected, remoteServices }: Pick<SharedProps
             <Layers3 size={14} /> Start {activeGroup}
           </Btn>
         )}
-        <Btn primary disabled={!backendConnected} onClick={() => setAdding(true)}>
-          <Plus size={14} /> Add service
-        </Btn>
+        {canEditServices && (
+          <Btn primary onClick={() => setAdding(true)}>
+            <Plus size={14} /> Add service
+          </Btn>
+        )}
       </PageTitle>
       <div className="stack-grid">
         {groups.map((group, index) => {
@@ -1893,6 +1902,8 @@ function Services({ notify, backendConnected, remoteServices }: Pick<SharedProps
                   <FilterX size={14} /> Clear filters
                 </Btn>
               </>
+            ) : !canEditServices ? (
+              <p>Add custom services on the computer running Orbit.</p>
             ) : (
               <>
                 <p>No services yet. Add a local process to start, stop and watch it from here.</p>
@@ -2011,7 +2022,7 @@ function Services({ notify, backendConnected, remoteServices }: Pick<SharedProps
                     >
                       <RefreshCw size={13} /> Refresh status
                     </button>
-                    {service.userDefined && (
+                    {service.userDefined && canEditServices && (
                       <button
                         className="danger"
                         role="menuitem"
@@ -2044,7 +2055,7 @@ function Services({ notify, backendConnected, remoteServices }: Pick<SharedProps
           <Copy size={13} />
         </button>
       </section>
-      {adding && (
+      {adding && canEditServices && (
         <div className="modal-backdrop" role="presentation" onClick={() => setAdding(false)}>
           <form
             className="form-modal"
@@ -2165,6 +2176,7 @@ export function WorkspacePage(props: SharedProps & { page: string }) {
     <SettingsPage
       advanced={!!props.advanced}
       detail={props.routeDetail}
+      startTour={props.startTour}
       toggleAdvanced={props.toggleAdvanced}
       navigate={props.onNavigate}
       notify={props.notify}

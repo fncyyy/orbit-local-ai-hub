@@ -1,5 +1,6 @@
 import { parseLaunchArguments, quoteLaunchArgument } from "./launch-arguments.mjs";
 export { parseLaunchArguments, quoteLaunchArgument };
+import { displayArguments, requirePublicArguments } from "./credentials.mjs";
 import { launchHost } from "./inference-endpoint.mjs";
 import { httpError } from "./http-error.mjs";
 import { isAbsolute } from "node:path";
@@ -72,6 +73,7 @@ export function createLlamaLaunchConfig(body, current, port) {
   // caller supplies the dedicated fields; new duplicate flags are rejected.
   if (body.parallel === undefined && body.embeddings === undefined) extraArgs = stripCapabilityArguments(extraArgs);
   ensureNoManagedFlags(extraArgs);
+  requirePublicArguments(extraArgs);
   if (!current?.executable || !isAbsolute(current.executable)) throw httpError(409, "The llama.cpp executable is not configured");
   if (!current?.workingDirectory || !isAbsolute(current.workingDirectory)) throw httpError(409, "The llama.cpp working directory is not configured");
 
@@ -149,7 +151,8 @@ export function publicLaunchConfig(value) {
     port: value.port ?? (value.args?.includes("--port") ? Number(value.args[value.args.indexOf("--port") + 1]) : undefined),
     parallel: slots,
     embeddings,
-    extraArgs: stripCapabilityArguments(value.extraArgs),
-    displayCommand: [value.executable, ...(value.args ?? [])].map(quoteLaunchArgument).join(" "),
+    args: displayArguments(value.args),
+    extraArgs: displayArguments(stripCapabilityArguments(value.extraArgs)),
+    displayCommand: [value.executable, ...displayArguments(value.args)].map(quoteLaunchArgument).join(" "),
   };
 }

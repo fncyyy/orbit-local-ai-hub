@@ -215,17 +215,28 @@
 }
 
 /* Settings: section links and a save bar that sits beside what it saves. */
+.session-console .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.session-console .settings-workspace .evaluation-heading { flex-wrap: wrap; }
 .session-console .settings-jump {
-  position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; margin: 0 0 20px; padding: 10px 0; overflow-x: auto; background: var(--bg);
-  border-bottom: 1px solid var(--line); scrollbar-width: none;
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 20px; padding: 10px 0; background: var(--bg);
+  border-bottom: 1px solid var(--line);
 }
-.session-console .settings-jump::-webkit-scrollbar { display: none; }
-.session-console .settings-jump button {
-  flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: transparent; color: var(--muted);
-  font: inherit; font-size: 12px; cursor: pointer;
+.console.session-console .settings-workspace .settings-jump button {
+  min-height: 34px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit;
+  font-size: 13px; cursor: pointer;
 }
-.session-console .settings-jump button:hover { color: var(--session-accent); border-color: var(--session-accent); }
-.session-console .settings-workspace :is(.settings-block, [id]) { scroll-margin-top: 64px; }
+.console.session-console .settings-workspace .settings-jump button:is(:hover,:focus-visible) {
+  color: var(--session-accent); border-color: var(--session-accent); background: var(--session-soft);
+}
+.session-console .settings-jump select {
+  display: none; width: 100%; min-width: 0; font: inherit; font-size: 16px; height: 44px; padding: 0 12px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+}
+.session-console .settings-workspace :is(.settings-block, [id]) { scroll-margin-top: calc(var(--jump-height, 64px) + 10px); }
+@media (max-width: 920px), (max-height: 540px) {
+  .console.session-console .settings-workspace .settings-jump button { display: none; }
+  .session-console .settings-jump select { display: block; }
+}
 .session-console .settings-save {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -8px 0 24px; padding: 14px 18px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel);

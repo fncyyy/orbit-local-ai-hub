@@ -23,7 +23,13 @@ for (const mode of ["tailscale", "basic"]) test(`real backend guards admin, gate
   for (const command of ["systemctl", "journalctl"]) await writeFile(join(bin, command), "#!/bin/sh\necho fixture-unavailable >&2\nexit 1\n", { mode: 0o700 });
   // The fixture can simulate an externally started stack without real services.
   await writeFile(join(bin, "systemctl"), '#!/bin/sh\nif [ "$3" = "stack-b.service" ] && [ -f "$ORBIT_CONFIG.running" ]; then\n  printf "LoadState=loaded\\nActiveState=active\\nSubState=running\\nMainPID=0\\n"\n  exit 0\nfi\necho fixture-unavailable >&2\nexit 1\n', { mode: 0o700 });
-  ui = createServer((req, res) => res.end("fixture UI"));
+  let rendererHeaders;
+  ui = createServer((req, res) => {
+    rendererHeaders = req.headers;
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("set-cookie", "fixture=1");
+    res.end("fixture UI");
+  });
   await new Promise((resolve) => ui.listen(0, "127.0.0.1", resolve));
   const reservation = createServer(); await new Promise((resolve) => reservation.listen(0, "127.0.0.1", resolve));
   const port = reservation.address().port; await new Promise((resolve) => reservation.close(resolve));
@@ -44,7 +50,7 @@ for (const mode of ["tailscale", "basic"]) test(`real backend guards admin, gate
     const req = httpRequest({ hostname: "127.0.0.1", port, path, method, setHost: false, headers: outgoing }, (res) => {
       const chunks = []; res.on("data", (chunk) => chunks.push(chunk)); res.on("end", () => {
         const text = Buffer.concat(chunks).toString();
-        resolve({ status: res.statusCode, text, json: () => JSON.parse(text) });
+        resolve({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) });
       });
     });
     req.on("error", reject); req.end(body);
@@ -84,7 +90,25 @@ for (const mode of ["tailscale", "basic"]) test(`real backend guards admin, gate
   // An absent Host must reach Orbit's JSON guard rather than Node's default HTML/empty 400.
   const missing = await call("/api/health", { headers: { host: undefined } });
   assert.equal(missing.status, 421);
-  assert.equal((await call("/")).text, "fixture UI");
+  const uiResult = await call("/", { headers: { cookie: "fixture=1", "x-forwarded-for": "192.0.2.1" } });
+  assert.equal(uiResult.text, "fixture UI");
+  const health = await call("/api/health");
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.json(), { ok: true });
+  for (const key of ["authorization", "cookie", "tailscale-user-login", "x-forwarded-for"]) assert.equal(rendererHeaders[key], undefined);
+  for (const key of ["access-control-allow-origin", "set-cookie"]) assert.equal(uiResult.headers[key], undefined);
+  for (const result of [uiResult, await call("/api/state"), await call("/v1/models")]) {
+    assert.equal(result.headers["x-frame-options"], "DENY");
+    assert.match(result.headers["content-security-policy"], /frame-ancestors 'none'/);
+    assert.equal(result.headers["x-content-type-options"], "nosniff");
+    assert.equal(result.headers["referrer-policy"], "no-referrer");
+  }
+  assert.equal((await call("/", { method: "POST" })).status, 405);
+  const remote = { "x-forwarded-for": "192.0.2.1" };
+  assert.equal((await mutate(remote, "POST", "/api/services")).status, 403);
+  assert.equal((await call("/api/services/fixture", {method: "DELETE", headers: remote})).status, 403);
+  assert.equal((await call("/api/dashboard", {headers: remote})).json().canEditServices, false);
+  if (mode === "basic") assert.equal((await call("/api/dashboard")).json().canEditServices, true);
   const serveHeaders = { host: "orbit.tail.ts.net", origin: "https://orbit.tail.ts.net", "sec-fetch-site": "same-origin", "x-forwarded-proto": "https" };
   assert.equal((await mutate(serveHeaders)).status, mode === "tailscale" ? 201 : 403);
   // The only extra gateway change is the Host guard; browser metadata and Basic

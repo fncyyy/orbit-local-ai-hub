@@ -1,0 +1,29 @@
+html:has(.quick-tour[open]) { overflow: hidden; }
+dialog.quick-tour {
+  position: fixed; inset: 0; margin: 0; padding: 0; border: 0; background: transparent; max-height: none; max-width: none; width: 100%; height: 100%;
+  overflow: hidden;
+}
+.quick-tour::backdrop { background: transparent; }
+.quick-tour:has(.tour-marker[hidden]) { background: #070e1c88; }
+.quick-tour .tour-marker {
+  position: absolute; border-radius: 12px; outline: 2px solid var(--session-accent); outline-offset: 2px; box-shadow: 0 0 0 200vmax #070e1c88;
+}
+.quick-tour .tour-card {
+  position: absolute; inset: 0; width: min(390px, calc(100% - 24px)); height: fit-content; max-height: calc(100% - 24px); overflow: auto;
+  font-family: var(--orbit-sans); padding: 22px;
+}
+.quick-tour header { display: flex; justify-content: space-between; align-items: center; color: var(--session-muted); font-size: 13px; }
+.quick-tour header button { background: transparent; color: inherit; font: inherit; border: none; cursor: pointer; padding: 6px; }
+.quick-tour header button:hover { color: var(--session-text); }
+.quick-tour .tour-progress { display: flex; gap: 5px; margin: 8px 0 24px; }
+.quick-tour .tour-progress i { flex: 1; background: var(--session-line); height: 3px; border-radius: 5px; }
+.quick-tour .tour-progress i[data-lit="true"] { background: var(--session-accent); }
+.quick-tour .tour-location { display: flex; align-items: center; gap: 7px; color: var(--session-accent); font-size: 14px; font-weight: 600; }
+.quick-tour .tour-card h2 { font-size: 22px; margin-top: 10px; line-height: 1.2; }
+.quick-tour .tour-card footer { align-items: center; flex-wrap: wrap; gap: 6px; }
+.quick-tour .tour-card footer button { display: inline-flex; gap: 6px; align-items: center; padding-inline: 12px; min-height: 40px; }
+.quick-tour .tour-card footer .tour-go { padding-inline: 0; border: 0; margin-right: auto; color: var(--session-accent); }
+@media (max-width: 380px) {
+  .quick-tour .tour-card { padding: 16px; }
+  .quick-tour .tour-card footer button { padding-inline: 9px; font-size: 13px; }
+}

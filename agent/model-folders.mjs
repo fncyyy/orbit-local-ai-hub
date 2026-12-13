@@ -14,6 +14,7 @@ export function localRequest(request) {
     !headers.forwarded &&
     !headers["x-forwarded-for"] &&
     !headers["x-forwarded-host"] &&
+    !headers["x-forwarded-proto"] &&
     (!headers["tailscale-user-login"] || headers["tailscale-user-login"] === "orbit-local-dev") &&
     !headers["tailscale-user-name"]
   );

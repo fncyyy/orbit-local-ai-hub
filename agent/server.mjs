@@ -11,7 +11,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import { bindAddresses, connectHost, launchService, routeLaunch } from "./inference-endpoint.mjs";
-import { clientIdentity, createAuthorizer, unauthorized } from "./auth.mjs";
+import { displayArguments, requirePublicArguments } from "./credentials.mjs";
+import { browserHeaders, uiRequest } from "./http-security.mjs";
+import { clientIdentity, createAuthorizer, unauthorized, validateAccessConfig } from "./auth.mjs";
 import { createRequestGuard } from "./request-guard.mjs";
 import { createBenchmarkRunner, recordingSettings } from "./benchmark-runner.mjs";
 import { cachedSampler, createCpuSampler, gpuMeasurement, fallbackGpuTelemetry, macMemoryUsed, optionalMeasurement } from "./telemetry.mjs";
@@ -81,6 +83,7 @@ const port = Number(process.env.ORBIT_PORT ?? 9472);
 const requireTailscaleIdentity = process.env.ORBIT_REQUIRE_TAILSCALE_IDENTITY === "true";
 const basicAuthUser = process.env.ORBIT_BASIC_AUTH_USER ?? "";
 const basicAuthPassword = process.env.ORBIT_BASIC_AUTH_PASSWORD ?? "";
+validateAccessConfig({ host, requireTailscaleIdentity, basicAuthUser, basicAuthPassword });
 const processes = new Map();
 const logBuffers = new Map();
 const restorePreviews = new Map();
@@ -862,7 +865,11 @@ function inferenceAuth() {
 async function fetchInference(target, read, signal) {
   try {
     const timeout = AbortSignal.timeout(2500);
-    const response = await fetch(target, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers: inferenceAuth() });
+    const response = await fetch(target, {
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: inferenceAuth(),
+    });
     return response.ok ? await read(response) : null;
   } catch {
     return null;
@@ -1003,7 +1010,7 @@ async function checkService(service) {
     detail = tracked ? "Engine exited" : "Ready to start";
   } else if (service.health?.url) {
     try {
-      const response = await fetch(service.health.url, { signal: AbortSignal.timeout(service.health.timeoutMs ?? 1500) });
+      const response = await fetch(service.health.url, { redirect: "error", signal: AbortSignal.timeout(service.health.timeoutMs ?? 1500) });
       healthy = response.ok;
       detail = `HTTP ${response.status}`;
     } catch (error) {
@@ -1031,7 +1038,7 @@ async function checkService(service) {
   const command = service.systemd?.unit
     ? `systemctl --user status ${service.systemd.unit}`
     : service.launch?.command
-      ? [service.launch.command, ...(service.launch.args ?? [])].join(" ")
+      ? [service.launch.command, ...displayArguments(service.launch.args)].join(" ")
       : null;
   let name = service.name;
   if (isInferenceId(service.id)) {
@@ -1125,16 +1132,17 @@ async function startService(service) {
   validateLaunch(service);
   const existing = processes.get(service.id);
   if (existing?.child.exitCode === null && existing.child.signalCode === null && !existing.child.killed) return checkService(service);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("ORBIT_")));
   const child = spawn(service.launch.command, service.launch.args ?? [], {
     cwd: service.launch.cwd || undefined,
-    env: { ...process.env, ...(service.launch.env ?? {}) },
+    env: { ...env, ...(service.launch.env ?? {}) },
     shell: false,
     detached: false,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const tracked = { child, startedAt: new Date().toISOString() };
   processes.set(service.id, tracked);
-  appendLog(service.id, "orbit", `Starting ${service.launch.command} ${(service.launch.args ?? []).join(" ")}`);
+  appendLog(service.id, "orbit", `Starting ${service.name}`);
   child.stdout.on("data", (chunk) => appendLog(service.id, "stdout", chunk));
   child.stderr.on("data", (chunk) => appendLog(service.id, "stderr", chunk));
   child.on("error", (error) => appendLog(service.id, "orbit", error.message));
@@ -1340,6 +1348,7 @@ async function createService(body) {
   const name = requireString(body.name, "Service name", 80);
   const words = parseLaunchArguments(requireString(body.command, "Start command", 2000), "Start command has an unfinished quote or escape");
   if (!words.length) throw httpError(400, "Start command is required");
+  requirePublicArguments(words);
   const portValue = body.port === "" || body.port == null ? null : Number(body.port);
   if (portValue !== null && (!Number.isInteger(portValue) || portValue < 1 || portValue > 65535))
     throw httpError(400, "Port must be between 1 and 65535");
@@ -1389,6 +1398,7 @@ async function completeChat(body, signal) {
   const requestBody = { ...body, stream: false };
   const startedAt = performance.now();
   const upstream = await fetch(target, {
+    redirect: "error",
     method: "POST",
     headers: { "content-type": "application/json", ...inferenceAuth() },
     body: JSON.stringify(requestBody),
@@ -1453,13 +1463,21 @@ async function proxyChat(request, response) {
 }
 
 function proxyUi(request, response) {
-  const target = new URL(request.url, process.env.ORBIT_DESKTOP === "1" ? (process.env.ORBIT_UI_TARGET ?? config.uiTarget) : config.uiTarget);
-  const upstream = httpRequest(target, { method: request.method, headers: { ...request.headers, host: target.host } }, (upstreamResponse) => {
-    response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
+  if (!["GET", "HEAD"].includes(request.method)) throw httpError(405, "The dashboard accepts GET or HEAD requests.");
+  const { target, headers } = uiRequest(
+    request,
+    process.env.ORBIT_DESKTOP === "1" ? (process.env.ORBIT_UI_TARGET ?? config.uiTarget) : config.uiTarget,
+  );
+  const upstream = httpRequest(target, { method: request.method, headers }, (upstreamResponse) => {
+    const outgoing = { ...upstreamResponse.headers, ...browserHeaders };
+    // Node manages the browser connection independently of the renderer's socket.
+    for (const key of ["connection", "keep-alive", "transfer-encoding", "upgrade", "trailer", "set-cookie"]) delete outgoing[key];
+    for (const name of Object.keys(outgoing)) if (name.startsWith("access-control-")) delete outgoing[name];
+    response.writeHead(upstreamResponse.statusCode ?? 502, outgoing);
     upstreamResponse.pipe(response);
   });
   upstream.on("error", (error) => json(response, 502, { error: "Orbit UI is unavailable", detail: error.message }));
-  request.pipe(upstream);
+  upstream.end();
 }
 
 // Read shared mutable state at the point of use, including after awaits.
@@ -1713,6 +1731,7 @@ const remoteAccess = createRemoteAccess({
 server.once("listening", () => void remoteAccess.resume().catch(() => console.error("Could not restore remote access.")));
 
 async function handleRequest(request, response, viaServe = false) {
+  for (const [name, value] of Object.entries(browserHeaders)) response.setHeader(name, value);
   try {
     const url = viaServe ? guardServe(request) : guardRequest(request);
     if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return await handleGateway(request, response, url);

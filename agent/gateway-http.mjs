@@ -196,6 +196,7 @@ export async function forwardGatewayResponse({ response, body, signal, prepared,
   try {
     const inspector = stream ? createUsageInspector({ expectedChoices: body.n ?? 1 }) : null;
     upstream = await fetch(target, {
+      redirect: "error",
       method: "POST",
       headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
       body: JSON.stringify({

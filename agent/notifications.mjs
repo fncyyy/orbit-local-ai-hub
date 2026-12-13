@@ -31,14 +31,22 @@ export function notificationUrl(value) {
     fail("Notification URL must use HTTP or HTTPS, without embedded credentials or fragments");
   return url.toString();
 }
-function settings(input, before) {
+function tokenDestination(value) {
+  if (!value) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+}
+function settings(input, before, loading = false) {
   const next = { ...before };
   for (const key of ["ntfyUrl", "webhookUrl"]) if (Object.hasOwn(input, key)) next[key] = notificationUrl(input[key]);
+  // A masked credential belongs to the original destination only.
+  if (next.ntfyUrl !== before.ntfyUrl) next.ntfyToken = "";
   if (Object.hasOwn(input, "ntfyToken")) {
     if (typeof input.ntfyToken !== "string" || input.ntfyToken.length > 4096 || /\s/.test(input.ntfyToken) || controls(input.ntfyToken))
       fail("Access token must be at most 4096 characters without whitespace");
     next.ntfyToken = input.ntfyToken;
   }
+  if (!loading && next.ntfyToken && !tokenDestination(next.ntfyUrl)) fail("An ntfy access token needs an HTTPS or localhost topic URL.");
   if (Object.hasOwn(input, "events")) {
     if (
       !Array.isArray(input.events) ||
@@ -107,7 +115,7 @@ export function createNotifications({ path, now = Date.now, fetchImpl = fetch, r
   let lastSample = null;
   const queue = [];
   const ready = readPrivateJson(path, defaults).then((saved) => {
-    state = settings(saved, { ...defaults, recent: saved.recent ?? {}, lastDelivery: saved.lastDelivery ?? null });
+    state = settings(saved, { ...defaults, recent: saved.recent ?? {}, lastDelivery: saved.lastDelivery ?? null }, true);
   });
   const persist = (change) => {
     const operation = mutation.then(async () => {
@@ -124,6 +132,9 @@ export function createNotifications({ path, now = Date.now, fetchImpl = fetch, r
     ].filter(([, url]) => url);
     const results = await Promise.all(
       destinations.map(async ([destination, url]) => {
+        // Keep older profiles loadable, but never transmit an existing token over plain HTTP.
+        if (destination === "ntfy" && item.config.ntfyToken && !tokenDestination(url))
+          return { destination, status: "failed", error: "Update the ntfy topic to HTTPS before sending a token." };
         let error;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {

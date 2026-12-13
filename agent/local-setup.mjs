@@ -94,7 +94,7 @@ export async function verifyLocalChat({ service, launch, alive, signal }) {
   while (true) {
     timeout.throwIfAborted();
     if (!alive()) throw new Error("The AI engine closed before it could load the model.");
-    const props = await fetch(new URL("/props", base), { signal: AbortSignal.any([timeout, AbortSignal.timeout(3000)]) })
+    const props = await fetch(new URL("/props", base), { redirect: "error", signal: AbortSignal.any([timeout, AbortSignal.timeout(3000)]) })
       .then(async (result) => {
         if (result.ok) return result.json();
         await result.body?.cancel();

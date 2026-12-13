@@ -4,9 +4,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { exportBackup, validateBackup, backupPreview } from "../config-backup.mjs";
 import { clientIdentity } from "../auth.mjs";
 import { recordingSettings } from "../benchmark-runner.mjs";
-import { browseModelFolders, validateModelDirectories } from "../model-folders.mjs";
+import { browseModelFolders, localRequest, validateModelDirectories } from "../model-folders.mjs";
 import { importModel } from "../model-import.mjs";
-import os from "node:os";
 
 export const createObservationHandler =
   ({ telemetryHistory, notifications, energyMeter }) =>
@@ -90,14 +89,14 @@ export const createHostHandler =
           .catch((error) => ({ runtime: null, runtimeError: error.message })),
       ]);
       return json(response, 200, {
+        canEditServices: localRequest(request),
         system: { ...system, identity: clientIdentity(request) },
         services,
         ...inference,
         sampledAt: new Date().toISOString(),
       });
     }
-    if (request.method === "GET" && url.pathname === "/api/health")
-      return json(response, 200, { ok: true, hostname: os.hostname(), version: "0.1.0" });
+    if (request.method === "GET" && url.pathname === "/api/health") return json(response, 200, { ok: true });
     if (request.method === "GET" && url.pathname === "/api/system") {
       return json(response, 200, { ...(await systemSample()), identity: clientIdentity(request) });
     }
