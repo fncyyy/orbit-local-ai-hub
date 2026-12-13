@@ -97,6 +97,7 @@ const SETTINGS_SECTIONS: Record<string, string> = {
   "remote-access": "remote-access",
   engine: "engine",
   backup: "backup",
+  updates: "updates",
   desktop: "desktop",
   gateway: "gateway",
   notifications: "notifications",

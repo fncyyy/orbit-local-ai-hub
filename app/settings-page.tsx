@@ -6,6 +6,7 @@ import { FolderPicker } from "./model-import";
 import { ExistingInstall, ModelPreferences } from "./everyday";
 import { AppearanceControls } from "./appearance";
 import { RemoteAccess } from "./remote-access";
+import { SourceUpdates } from "./source-update";
 import { DesktopSettings } from "./desktop-settings";
 import { EngineSettings } from "./local-setup";
 import { EnergySettings } from "./energy";
@@ -22,6 +23,7 @@ const SECTIONS = [
   ["appearance", "Appearance"],
   ["engine", "Local AI engine"],
   ["remote-access", "Remote access"],
+  ["updates", "Updates"],
   ["desktop", "Desktop"],
   ["import", "Existing installation"],
   ["gateway", "Gateway"],
@@ -168,6 +170,7 @@ export function SettingsPage({
       <EngineSettings navigate={navigate} />
       {service?.localEngine && <ModelPreferences />}
       <RemoteAccess notify={notify} />
+      <SourceUpdates />
       <DesktopSettings serviceId={service?.id} />
       <ExistingInstall navigate={navigate} />
       {technical && <GatewaySettings notify={notify} />}

@@ -41,7 +41,8 @@ npm run dev
 
 Open [127.0.0.1:5191](http://127.0.0.1:5191) and choose a model, or
 choose **Explore Orbit first** to skip the download. Development uses a separate
-profile in `data/dev/`.
+profile in `data/dev/`. For a Git clone on `main`, open **Settings → Updates**
+on the host computer to check for and install Orbit updates.
 
 See [development options](docs/configuration.md#development-options) for custom
 ports and SSH tunnels, or [Ubuntu services](docs/configuration.md#ubuntu-services)

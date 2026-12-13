@@ -31,6 +31,19 @@ does not currently supply Basic authentication credentials; see its README.
 ## Development options
 
 `npm run dev` starts the UI and backend together with an isolated profile.
+On the host computer, choose **Settings → Updates → Check for updates**, then
+**Update Orbit**. You can cancel while Orbit waits for active work to finish.
+Orbit only fast-forwards a clean `main` branch in the official Git clone. Close
+other launchers in that checkout first. Custom ports work with the updater.
+Custom config files, separate services and remote dashboards require manual updates.
+
+Orbit stops the UI and backend, saves profile JSON and SQLite files under
+`.git/orbit-update/`, installs changed dependencies, then checks the backend
+and dashboard on the same ports. A failed startup restores the previous code,
+dependencies and profile. After an interruption, rerun `npm run dev` with the
+same options to recover. Treat the latest backup as private. It can contain
+credentials. Models stay on disk and chat history stays in the browser.
+
 To change ports or load a configured installation, use one of these commands.
 
 ```bash

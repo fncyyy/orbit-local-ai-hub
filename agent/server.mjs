@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createSourceUpdate } from "./source-update.mjs";
 import { httpError } from "./http-error.mjs";
 import { spawn } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
@@ -1541,11 +1542,11 @@ const localDirectory = join(dirname(statePath), "local-ai");
 const setupBlocked = () => busy("recovery", "restore", "launchPending", "launchJob", "gpu", "gateway", "queued", "checks", ...modelJobs);
 const modelBusy = () => busy("maintenance") || setupBlocked();
 let uploads = 0;
-const desktopSettings = createDesktopSettings({
-  statePath,
-  busy: async () =>
-    modelBusy() || uploads > 0 || (await store.load()).downloadJobs?.some((j) => ["downloading", "verifying", "queued"].includes(j.status)),
-});
+const updateBusy = async () =>
+  modelBusy() || uploads > 0 || (await store.load()).downloadJobs?.some((j) => ["downloading", "verifying", "queued"].includes(j.status));
+const desktopSettings = createDesktopSettings({ statePath, busy: updateBusy });
+let activeWrites = 0;
+const sourceUpdate = createSourceUpdate({ busy: updateBusy, active: () => activeWrites > 0 || modelBusy() });
 const discovery = createDiscovery({
   directory: localDirectory,
   systemSample,
@@ -1780,11 +1781,18 @@ const remoteAccess = createRemoteAccess({
 server.once("listening", () => void remoteAccess.resume().catch(() => console.error("Could not restore remote access.")));
 
 async function handleRequest(request, response, viaServe = false) {
+  let writing = false;
   for (const [name, value] of Object.entries(browserHeaders)) response.setHeader(name, value);
   try {
     const url = viaServe ? guardServe(request) : guardRequest(request);
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+      if (sourceUpdate.draining()) throw httpError(503, "Orbit is restarting for an update. Try again shortly.");
+      activeWrites++;
+      writing = true;
+    }
     if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return await handleGateway(request, response, url);
     if (!authorize(request)) return unauthorized(response);
+    if (url.pathname === "/api/source-update") return await sourceUpdate.handle(request, response, viaServe);
     if (url.pathname.startsWith("/api/")) {
       if (url.pathname === "/api/models/import" && request.method === "POST") {
         uploads++;
@@ -1818,6 +1826,8 @@ async function handleRequest(request, response, viaServe = false) {
     console.error(error);
     if (!response.headersSent) json(response, error.status ?? 500, { error: error.message ?? "Internal server error" });
     else response.end();
+  } finally {
+    if (writing) activeWrites--;
   }
 }
 
@@ -1839,6 +1849,7 @@ function shutdown() {
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+if (process.connected && process.env.ORBIT_SOURCE_UPDATE) process.on("disconnect", shutdown);
 const followStartedStack = createStackFollower();
 const observeHealth = () =>
   void (async () => {
@@ -1855,6 +1866,8 @@ const observeTelemetry = () => void telemetryHistory.observe().catch(() => conso
 const telemetryTimer = setInterval(observeTelemetry, 60000);
 telemetryTimer.unref();
 void (async () => {
+  // A trial must not launch models or start repairs until the supervisor accepts it.
+  await sourceUpdate.ready;
   const recoveries = { Tuning: tuningRunner, Shootout: shootoutRunner, Judge: judgeRunner };
   for (const [label, runner] of Object.entries(recoveries)) {
     try {
