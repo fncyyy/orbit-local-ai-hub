@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, verify } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { httpError } from "./http-error.mjs";
@@ -9,6 +9,8 @@ import { readPrivateJson, writePrivateJson } from "./private-json.mjs";
 
 const run = promisify(execFile);
 const packageLimit = 64 * 1024 * 1024;
+const githubReleases = "https://github.com/fncyyy/orbit-local-ai-hub/releases/";
+const githubFeed = githubReleases + "latest/download/";
 const invalid = (message) => httpError(400, message);
 const appVersion = /^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})$/;
 const score = (version) => {
@@ -41,17 +43,43 @@ export function verifyRelease(envelope, publicKey, payload) {
   return manifest;
 }
 
-async function obtain(source, name, limit) {
-  if (isAbsolute(source)) {
-    const path = join(source, name);
-    const info = await stat(path).catch(() => null);
-    if (!info?.isFile() || info.size > limit) throw invalid(`Place ${name} in the Orbit updates folder and try again.`);
-    return readFile(path);
-  }
-  const url = new URL(name, source);
+// Only the built-in GitHub feed may redirect. Its latest manifest goes through
+// a versioned release; signed asset URLs are private to this request.
+function redirectTarget(url, location) {
+  const next = location && URL.parse(location, url);
+  if (!next || next.username || next.password || next.hash) return null;
+  if (url.href === githubFeed + "Orbit-update.json") {
+    const tag = next.pathname.split("/").at(-2);
+    if (tag?.startsWith("v") && appVersion.test(tag.slice(1)) && next.href === githubReleases + "download/" + tag + "/Orbit-update.json") return next;
+  } else if (
+    url.origin === "https://github.com" &&
+    next.origin === "https://release-assets.githubusercontent.com" &&
+    /^\/github-production-release-asset\/1414496573\/[a-f0-9-]+$/.test(next.pathname)
+  )
+    return next;
+  return null;
+}
+
+async function download(source, name, limit, version) {
+  const github = source === githubFeed;
+  // Pin the archive to the signed version even if another release appears mid-download.
+  let url = new URL(name, github && version ? githubReleases + "download/v" + version + "/" : source);
   if (url.protocol !== "https:" || url.username || url.password) throw invalid("An HTTPS release feed is required.");
-  const response = await fetch(url, { signal: AbortSignal.timeout(90000), redirect: "error", cache: "no-store" });
-  if (!response.ok) throw httpError(502, `The Orbit release server returned HTTP ${response.status}.`);
+  const signal = AbortSignal.timeout(90000);
+  let response;
+  for (;;) {
+    response = await fetch(url, { signal, redirect: github ? "manual" : "error", cache: "no-store", credentials: "omit" });
+    if (response.ok) break;
+    await response.body?.cancel();
+    if (github && [301, 302, 303, 307, 308].includes(response.status)) {
+      const next = redirectTarget(url, response.headers.get("location"));
+      if (!next) throw httpError(502, "Orbit refused an unexpected release redirect. Try checking for updates again later.");
+      url = next;
+      continue;
+    }
+    if (github && response.status === 404) throw httpError(502, "The latest GitHub release is missing a signed update file. Try again later.");
+    throw httpError(502, `The Orbit release server returned HTTP ${response.status}. Try again later.`);
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -59,6 +87,25 @@ async function obtain(source, name, limit) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+async function obtain(source, name, limit, version) {
+  if (isAbsolute(source)) {
+    const path = join(source, name);
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile() || info.size > limit) throw invalid(`Place ${name} in the Orbit updates folder and try again.`);
+    return readFile(path);
+  }
+  try {
+    return await download(source, name, limit, version);
+  } catch (error) {
+    if (error.status) throw error;
+    throw httpError(502, "Could not download the Orbit update. Check your internet connection and try again.");
+  }
+}
+
+function confirmVersion(expected, actual) {
+  if (expected !== undefined && expected !== actual) throw httpError(409, "The update version changed. Check for updates again.");
 }
 
 // Store only signed archives. On every launch the supervisor verifies the bytes again,
@@ -89,21 +136,34 @@ export function desktopReleases(profile, { publicKey, feed, version }) {
     if (!state.active && state.previous === null) delete state.previous;
     if (changed) await save(state);
   }
-  async function stage(local) {
+  async function check(local = false) {
     const state = await load();
     const source = local ? inbox : feed;
     if (!source || !publicKey) throw invalid("This Orbit build has no configured update feed.");
-    const envelope = JSON.parse(await obtain(source, "Orbit-update.json", 16384));
+    const bytes = await obtain(source, "Orbit-update.json", 16384);
+    let envelope;
+    try {
+      envelope = JSON.parse(bytes);
+    } catch {
+      throw invalid("The Orbit update manifest could not be read. Download it again.");
+    }
     const manifest = verifyRelease(envelope, publicKey);
-    if (score(manifest.version) <= score(releaseVersion(state.active))) return false;
-    const bytes = await obtain(source, `Orbit-${manifest.version}.tar.gz`, manifest.bytes);
+    if (score(manifest.version) <= score(releaseVersion(state.active))) return null;
+    return envelope;
+  }
+  async function stage(local, expectedVersion) {
+    const envelope = await check(local);
+    confirmVersion(expectedVersion, envelope?.manifest.version);
+    if (!envelope) return null;
+    const { manifest } = envelope;
+    const bytes = await obtain(local ? inbox : feed, `Orbit-${manifest.version}.tar.gz`, manifest.bytes, manifest.version);
     verifyRelease(envelope, publicKey, bytes);
     await mkdir(updates, { recursive: true, mode: 0o700 });
     const archive = join(updates, manifest.sha256);
     await writeFile(archive + ".part", bytes, { mode: 0o600 });
     await rename(archive + ".part", archive);
-    await save({ ...state, staged: envelope, result: null });
-    return true;
+    await save({ ...(await load()), staged: envelope, result: null });
+    return manifest.version;
   }
   async function extract(release) {
     const { sha256, version } = verifyRelease(release, publicKey);
@@ -173,11 +233,13 @@ export function desktopReleases(profile, { publicKey, feed, version }) {
       await snapshot(profile, await mkdtemp(join(updates, "failed-")));
       for (const name of await records(profile)) if (!original.includes(name)) await unlink(join(profile, name));
       await snapshot(source, profile);
+      // Do not keep offering the failed candidate as ready after recovery.
+      if (!rollback) delete state.staged;
       state.result = "The update failed its startup checks. Orbit restored your previous version and settings.";
     }
     await save(state);
   }
-  return { load, reconcileInstaller, stage, extract, trial, finish, inbox, releaseVersion };
+  return { load, reconcileInstaller, check, stage, extract, trial, finish, inbox, releaseVersion };
 }
 
 const marker = "local.orbit.command-center";
@@ -231,7 +293,8 @@ export function createDesktopSettings({ statePath, busy = () => false }) {
   const login = enabled && loginItem({ root, platform: process.platform, home: homedir(), xdg: process.env.XDG_CONFIG_HOME });
   const releases = enabled && desktopReleases(profile, JSON.parse(process.env.ORBIT_RELEASE));
   const tabs = new Set();
-  let queued = null,
+  let available = null,
+    queued = null,
     pending = false,
     closeAt = 0,
     checking = false;
@@ -241,6 +304,10 @@ export function createDesktopSettings({ statePath, busy = () => false }) {
     const state = await releases.load();
     return {
       enabled,
+      hostname: hostname(),
+      platform: process.platform,
+      arch: process.arch,
+      available,
       login: await login.enabled(),
       background: (await preferences()).background,
       version: process.env.ORBIT_APP_VERSION,
@@ -249,7 +316,7 @@ export function createDesktopSettings({ statePath, busy = () => false }) {
       previous: state.previous === undefined ? null : releases.releaseVersion(state.previous),
       result: state.result ?? null,
       queued,
-      pending,
+      pending: pending || !!state.trial,
     };
   }
   async function tick() {
@@ -260,7 +327,7 @@ export function createDesktopSettings({ statePath, busy = () => false }) {
         closeAt = 0;
         return;
       }
-      if (await busy()) return;
+      if ((await busy()) || pending) return;
       if (queued) {
         process.send({ action: queued });
         pending = true;
@@ -288,17 +355,30 @@ export function createDesktopSettings({ statePath, busy = () => false }) {
     pending = true;
     let message;
     try {
+      if ((await releases.load()).trial) throw httpError(409, "Wait for Orbit to finish its startup checks.");
       if (action === "login" && typeof value === "boolean") await login.set(value);
       else if (action === "background" && typeof value === "boolean") await writePrivateJson(preference, { background: value });
       else if (action === "folder") {
         await mkdir(releases.inbox, { recursive: true, mode: 0o700 });
         await run(process.platform === "darwin" ? "/usr/bin/open" : "xdg-open", [releases.inbox], { timeout: 10000 });
-      } else if (action === "stage" || action === "local") {
+      } else if (action === "check" || action === "stage" || action === "local") {
         if (queued) throw invalid("Cancel the scheduled restart first.");
-        message = (await releases.stage(action === "local")) ? "Signature and download verified." : "Orbit is up to date.";
+        available = null;
+        if (action === "check") {
+          available = (await releases.check())?.manifest.version ?? null;
+          message = available ? `Orbit ${available} is available.` : "Orbit is up to date.";
+        } else {
+          const staged = await releases.stage(action === "local", body.expectedVersion);
+          message = staged
+            ? `Orbit ${staged} is verified and ready to install.`
+            : action === "local"
+              ? "This file is not newer than the running version."
+              : "Orbit is up to date.";
+        }
       } else if (action === "apply" || action === "rollback") {
         const state = await releases.load();
         if (action === "apply" ? !state.staged : state.previous === undefined) throw invalid("No matching version is available.");
+        confirmVersion(body.expectedVersion, releases.releaseVersion(action === "apply" ? state.staged : state.previous));
         queued = action;
       } else if (action === "cancel") queued = null;
       else throw invalid("Unknown desktop setting.");

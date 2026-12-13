@@ -85,6 +85,7 @@ function SettingsNavigation() {
 
 const snapshot = (folders: string[], recording: Recording | null) => JSON.stringify([folders, recording]);
 export function SettingsPage({
+  hostPlatform,
   notify,
   service,
   navigate,
@@ -93,6 +94,7 @@ export function SettingsPage({
   startTour,
   detail,
 }: {
+  hostPlatform?: string;
   advanced: boolean;
   toggleAdvanced?: () => void;
   startTour: () => void;
@@ -171,7 +173,7 @@ export function SettingsPage({
       {service?.localEngine && <ModelPreferences />}
       <RemoteAccess notify={notify} />
       <SourceUpdates />
-      <DesktopSettings serviceId={service?.id} />
+      <DesktopSettings hostPlatform={hostPlatform} serviceId={service?.id} />
       <ExistingInstall navigate={navigate} />
       {technical && <GatewaySettings notify={notify} />}
       <NotificationSettings />

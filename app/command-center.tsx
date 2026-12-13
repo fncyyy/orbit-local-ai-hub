@@ -57,6 +57,7 @@ import { dismissToast, pushToast } from "./toasts.mjs";
 import type { Toast, ToastOptions } from "./toasts.mjs";
 import { DialogHost } from "./dialogs";
 import { nextRefreshRate, readRefreshRate, writeRefreshRate } from "./refresh-rate.mjs";
+import { MachineSwitcher } from "./machine-switcher";
 import { LocalSetup, useSetupEntry } from "./local-setup";
 import { ResourceSparkline } from "./resource-sparkline";
 import { appendSample } from "./sparkline.mjs";
@@ -447,12 +448,28 @@ export function CommandCenter() {
   useEffect(() => {
     const id = active === "Settings" && routeDetail ? SETTINGS_SECTIONS[routeDetail] : undefined;
     if (!id) return;
-    const timer = window.setTimeout(() => {
+    const workspace = document.querySelector(".settings-workspace");
+    if (!workspace) return;
+    // Desktop and engine settings appear only after their requests finish.
+    let frame = 0;
+    const reveal = () => {
       const target = document.getElementById(id);
-      target?.scrollIntoView({ block: "start" });
-      target?.focus({ preventScroll: true });
-    }, 50);
-    return () => window.clearTimeout(timer);
+      if (!target || !workspace.contains(target)) return;
+      observer.disconnect();
+      frame = requestAnimationFrame(() => {
+        const route = parseHash(window.location.hash);
+        if (route.page !== "Settings" || route.detail !== routeDetail || !target.isConnected) return;
+        target.scrollIntoView({ block: "start" });
+        target.focus({ preventScroll: true });
+      });
+    };
+    const observer = new MutationObserver(reveal);
+    observer.observe(workspace, { childList: true });
+    reveal();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [active, routeDetail]);
 
   const canControl = Boolean(connected && service?.managed && !service.needsModel && !busy);
@@ -648,7 +665,8 @@ export function CommandCenter() {
       trend: "",
     },
   ];
-  if (setupOpen) return <LocalSetup navigate={navigate} jobId={active === "Setup" ? routeDetail : null} />;
+  const switcher = <MachineSwitcher system={system} serviceId={service?.id} />;
+  if (setupOpen) return <LocalSetup switcher={switcher} navigate={navigate} jobId={active === "Setup" ? routeDetail : null} />;
   return (
     <main
       className="app-shell console session-console"
@@ -705,6 +723,7 @@ export function CommandCenter() {
             <small>{system?.platform ?? "Local AI workstation"}</small>
           </div>
           <div className="header-tools">
+            {switcher}
             <button
               type="button"
               className="palette-trigger"

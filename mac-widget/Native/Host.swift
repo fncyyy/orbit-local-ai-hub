@@ -25,7 +25,8 @@ struct WidgetSettings: View {
     var body: some View {
         // Keep native controls in the system appearance. Changing the window's
         // preferred scheme can leave stale foreground colors on a return to System.
-        let palette = SessionPalette(store.appearance, system: system)
+        let controls = WidgetAppearance(layout: store.appearance.layout, accent: store.appearance.accent)
+        let palette = SessionPalette(controls, system: system)
         let preview = store.connection == nil || store.showExample ? SessionEntry.example : store.entry
         VStack(alignment: .leading, spacing: 15) {
             HStack {
@@ -237,9 +238,20 @@ final class VisibilityView: NSView {
             status = "Use a service ID with 1–64 letters, numbers, dots, underscores, or hyphens, starting with a letter or number."
             return
         }
-        guard WidgetPreferences.save(next, domain: preferencesDomain) else {
+        let usesDesktop = next == WidgetPreferences.discovered(domain: preferencesDomain)
+        if select(next, local: usesDesktop), !windowVisible { Task { await refresh(reloadWidget: false) } }
+    }
+
+    // A view change may overtake a read but must never redirect a pending control.
+    @Published private(set) var controlling = false
+    @discardableResult func select(_ next: OrbitConnection, local: Bool = false, forgetRemote: Bool = false) -> Bool {
+        guard !controlling else { return false }
+        let saved = local
+            ? WidgetPreferences.followDesktop(forgetRemote: forgetRemote, domain: preferencesDomain)
+            : WidgetPreferences.save(next, domain: preferencesDomain)
+        guard saved else {
             status = "Could not save the connection. Check access to your macOS preferences."
-            return
+            return false
         }
         showExample = false
         connection = next
@@ -248,13 +260,17 @@ final class VisibilityView: NSView {
         entry = .connecting
         status = "Connection saved"
         WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession")
-        Task { await refresh(reloadWidget: false) }
+        if windowVisible { Task { await refresh(reloadWidget: false) } }
+        return true
     }
 
     func refresh(reloadWidget: Bool = true) async {
         guard !refreshing, let connection else { return }
         refreshing = true
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            if self.connection != connection && windowVisible { Task { await refresh(reloadWidget: false) } }
+        }
         let updatedEntry = await WidgetClient.load(connection: connection)
         guard !Task.isCancelled, self.connection == connection else { return }
         entry = updatedEntry
@@ -266,14 +282,15 @@ final class VisibilityView: NSView {
     func control(_ action: String) {
         guard canControl, let connection, ["stop", "restart"].contains(action) else { return }
         refreshing = true
+        controlling = true
         Task {
+            defer { controlling = false; refreshing = false }
             do {
                 _ = try await WidgetClient.request(connection.servicePath(action), connection: connection, method: "POST")
                 status = action == "stop" ? "Stop requested" : "Restart requested"
                 entry = await WidgetClient.load(connection: connection)
                 WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession")
             } catch { status = error.localizedDescription }
-            refreshing = false
         }
     }
 }

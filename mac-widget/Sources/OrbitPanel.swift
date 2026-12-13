@@ -88,7 +88,7 @@ import SwiftUI
                 do {
                     let logs = try JSONDecoder().decode(LogEnvelope.self, from: await request("api/services/\(serviceID)/logs"))
                     try Task.checkCancellation()
-                    if let measured = PromptMeasurement.latest(in: logs.logs, pid: pid) { prompt = measured }
+                    if let measured = PromptMeasurement.latest(in: logs.logs, pid: pid, processStart: nextService?.processStart) { prompt = measured }
                 } catch { /* Generation and context stay live if the optional journal is unavailable. */ }
             }
         } catch is CancellationError { return }

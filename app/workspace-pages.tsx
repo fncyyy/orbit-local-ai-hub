@@ -2160,6 +2160,7 @@ export function WorkspacePage(props: SharedProps & { page: string }) {
     );
   return (
     <SettingsPage
+      hostPlatform={props.systemTelemetry?.platform}
       advanced={!!props.advanced}
       detail={props.routeDetail}
       startTour={props.startTour}

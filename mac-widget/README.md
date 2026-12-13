@@ -6,7 +6,7 @@ Orbit.app includes the Orbit Session desktop widget, widget settings and a float
 
 Open **Widget Settings…** or **Show Floating Panel** from Orbit’s menu bar icon. Add **Orbit Session** under **Orbit** in the macOS widget gallery. Both views use one connection and appearance. A saved Orbit Widgets connection takes priority over automatic local discovery. Previously saved standalone panel settings stay with that app.
 
-To pair a remote HTTPS server, open **Settings → Pair Mac widget** on this Mac, review the connection in Orbit and select **Save connection**. For the integrated app, follow the [desktop build instructions](../docs/desktop.md#build-from-source). The standalone builds below remain available for independent development and testing.
+To link a Linux dashboard, use **Link Linux Server…** in Orbit’s menu bar and choose **Link and Open**. Choose **This Mac** or **Linux** to switch the dashboard and both telemetry views. See [switching computers](../docs/desktop.md#switch-between-this-mac-and-linux). For the integrated app, follow the [desktop build instructions](../docs/desktop.md#build-from-source). The standalone builds below remain available for independent development and testing.
 
 ## Requirements for building from source
 

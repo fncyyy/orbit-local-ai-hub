@@ -30,6 +30,13 @@ On the computer running your models, open **Settings → Remote access** and
 select **Enable Tailscale**. Open the private link on another device signed in
 to the same Tailscale account. [Remote access guide](docs/desktop.md#remote-access)
 
+On a Mac, choose **Link Linux Server…** from Orbit’s menu bar and enter the
+Linux dashboard’s HTTPS address. Switch between **This Mac** and **Linux**
+from the dashboard or menu bar. [Switch computers](docs/desktop.md#switch-between-this-mac-and-linux)
+
+For desktop packages, open **Settings → Orbit desktop → Check for updates** on
+each host. Choose **Update when idle** to install a verified update.
+
 ## Run from source
 
 With Node.js 22.13+ and npm installed, run these commands from the repository root.

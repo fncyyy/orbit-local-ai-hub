@@ -16,6 +16,13 @@ import Foundation
         let previous = LogEnvelope.Entry(at: "f", message: "llama[42]: prompt eval time = 4 ms, 2 tokens per second", pid: 41)
         precondition(PromptMeasurement.latest(in: [local, previous], pid: 42)?.rate == 5800)
         precondition(PromptMeasurement.latest(in: [local], pid: 43) == nil)
+        let legacy = LogEnvelope.Entry(at: "2026-10-06T18:00:02.000Z", message: local.message, stream: "stderr")
+        let start = "2026-10-06T18:00:00.000Z"
+        precondition(PromptMeasurement.latest(in: [legacy], pid: 42, processStart: start)?.rate == 5800)
+        precondition(PromptMeasurement.latest(in: [legacy], pid: 42) == nil)
+        precondition(PromptMeasurement.latest(in: [legacy], pid: 42, processStart: "2026-10-06T18:00:03.000Z") == nil)
+        let relaunched = LogEnvelope.Entry(at: legacy.at, message: "Starting model", stream: "orbit")
+        precondition(PromptMeasurement.latest(in: [relaunched, legacy], pid: 42, processStart: start) == nil)
         let zero = LogEnvelope.Entry(at: "e", message: "host llama[42]: prompt eval time = 0 ms / 0 tokens (0 ms per token, 0.00 tokens per second)")
         precondition(PromptMeasurement.latest(in: [zero], pid: 42) == nil)
         let json = #"{"services":[{"id":"llama-cpp","managed":true,"state":"running","pid":42}],"runtime":{"model":{"alias":"Qwen3.8-27B"},"throughput":{"tokensPerSecond":45.4,"stale":true},"context":{"usedTokens":17979,"totalTokens":72192,"percent":24.9,"measured":true},"healthy":true,"sessionId":"42:"}}"#

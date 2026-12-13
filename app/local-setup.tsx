@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, CircleCheck, Download, LoaderCircle, LockKeyhole, Palette, Orbit, RotateCcw } from "lucide-react";
 import { formatBytes, orbitPost, orbitRequest, startPolling, type RemoteModel } from "./orbit-api";
 import { AppearanceDialog } from "./appearance";
@@ -220,7 +220,15 @@ function JobError({ job }: { job: Job }) {
   );
 }
 
-export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detail?: string) => void; jobId?: string | null }) {
+export function LocalSetup({
+  navigate,
+  jobId,
+  switcher,
+}: {
+  navigate: (page: string, detail?: string) => void;
+  jobId?: string | null;
+  switcher?: ReactNode;
+}) {
   const { data, running, send, sending, error } = useSetup();
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [usage, setUsage] = useState<ComputerUse>();
@@ -265,6 +273,7 @@ export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detai
         </div>
       </aside>
       <div className="setup-content">
+        {switcher}
         <button
           type="button"
           className="setup-theme"

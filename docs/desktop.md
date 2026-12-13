@@ -44,6 +44,16 @@ If Serve fails, choose a recovery option on the host.
 
 Orbit remembers the selected method. To switch back to HTTPS, turn remote access off and choose **Enable Tailscale** again. Turning off the link does not revoke the Linux operator permission. Installations already configured for [external network access](configuration.md#ubuntu-services) keep their existing access controls.
 
+## Switch between this Mac and Linux
+
+1. On Linux, open **Settings → Remote access** and copy the HTTPS link. Use Tailscale on both computers.
+2. On the Mac, select **Link Linux Server…** from Orbit’s menu bar menu and paste the link. You can also open the Linux dashboard on the Mac and select **Pair with Mac** in Settings.
+3. Review the address and choose **Link and Open**. Orbit checks that the address serves an Orbit dashboard on Linux, detects the active service and opens it in your default browser.
+
+Use the computer menu in the dashboard or setup screen to switch. In the native Orbit menu, **This Mac** (⌘1) and **Linux** (⌘2) also work when the other computer is offline or running an older dashboard. The shortcuts apply when Orbit is the active app. **Manage Linux Link…** lets you change or unlink the server. An existing HTTPS widget connection is available as the initial Linux address.
+
+Orbit remembers your selection. Switching opens the selected computer’s dashboard and directs the floating panel and widget to it. Existing browser tabs stay on their original host. Chat history, downloaded models, settings and running jobs remain separate. The Mac app does not copy data between machines or start or stop models when switching. macOS schedules the widget refresh. A direct HTTP Tailscale IP works in a browser but the Mac link requires HTTPS.
+
 ## Personalize Orbit
 
 Open **Appearance** from the palette icon in the header or go to **Settings → Appearance**. Halo keeps your chat history alongside the conversation on larger screens. Paper opens history from the clock icon and gives the conversation more room. Choose **System** to follow your computer’s color scheme, or keep either theme in **Light** or **Dark** mode.
@@ -80,7 +90,11 @@ Open **Settings → Local AI engine**. **Check for updates** checks the availabl
 
 ## Update Orbit
 
-Open **Settings → Orbit desktop**. Builds with a publisher feed offer **Check for updates**. For an offline update, expand **Install a signed update from disk**, open the updates folder and place both files from the publisher there. Choose **Verify update**, then **Restart when idle**. You can cancel a scheduled restart while Orbit is waiting.
+Open **Settings → Orbit desktop** on the computer to update. The Mac menu’s **Mac App Updates…** always opens the local Mac settings. Check the hostname, operating system and version. Select **Check for updates**, then **Update when idle** to download, verify and schedule the update. Each computer updates independently. **Cancel restart** keeps the verified update for later.
+
+The published packages include the signed GitHub feed starting with 0.3.0. If you have 0.2.0, install the new package once on each computer to get the native Mac switcher and online updates. Source installs still use the separate **Settings → Updates** workflow.
+
+For an offline update, expand **Install a signed update from disk**, open the updates folder and place both files from the publisher there. Choose **Verify update**, then **Restart when idle**. You can cancel a scheduled restart while Orbit is waiting.
 
 Orbit checks an Ed25519 signature, version, byte count and SHA-256 digest before staging an update. Once idle, Orbit stops the agent, takes a private backup of the configuration, model launch records and SQLite files under `updates/backup-*`, and starts the new code. Startup runs configuration and database migrations. Orbit checks the dashboard and health API before accepting the new version. If the restart fails, it restores the prior data and code. To revert a working update, choose **Return to** in the same section. This changes the application version and keeps current data.
 
@@ -92,7 +106,7 @@ Choose **Widget Settings…** in Orbit’s menu bar menu to preview the session 
 
 On the desktop, right-click and choose **Edit Widgets**, search for **Orbit** and add **Orbit Session**. If upgrading from the standalone Orbit Widgets app, replace its old desktop widget with the one listed under Orbit. macOS controls refresh timing.
 
-Both views share the saved Orbit Widgets connection and appearance. Without a saved server, Orbit follows its local desktop port. To pair a remote HTTPS deployment, open its Settings page on the Mac and select **Pair Mac widget**. Review the address and service ID in Orbit before choosing **Save connection**. Links carry no passwords or access tokens. See the [widget guide](../mac-widget/README.md) for supported authentication.
+Both views share a connection and appearance. Without a saved server, Orbit follows its local desktop port. For Linux, use the [computer switcher](#switch-between-this-mac-and-linux). For a custom widget connection, enter the HTTPS address and inference service ID in **Widget Settings…** and choose **Save connection**. Links carry no passwords or access tokens. See the [widget guide](../mac-widget/README.md) for supported authentication.
 
 ## User data
 
@@ -121,9 +135,11 @@ Set these environment variables on a dedicated release machine before building.
 | Variable                   | Purpose                                                                                                                                                                                        |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ORBIT_UPDATE_KEY`         | Path to the publisher's private Ed25519 PEM file. Reuse this identity for the release line. Only its public key enters the app.                                                                |
-| `ORBIT_UPDATE_FEED`        | Optional HTTPS directory ending in `/` that serves the signed update pair directly, without redirects. Requires an explicit publisher key.                                                     |
+| `ORBIT_UPDATE_FEED`        | HTTPS directory ending in `/`. Custom feeds must serve both files directly. The official GitHub feed supports restricted asset redirects. Requires an explicit publisher key.                                                     |
 | `ORBIT_MAC_IDENTITY`       | Developer ID Application identity for the Node runtime, WidgetKit extension and host app. Enables hardened runtime and timestamped signatures. Requires an explicit publisher key. |
 | `ORBIT_INSTALLER_IDENTITY` | Developer ID Installer identity for the Mac package.                                                                                                                                           |
 | `ORBIT_NOTARY_PROFILE`     | Optional Xcode notarytool keychain profile. With both Apple identities supplied, this submits the app and package to Apple, waits, staples and validates the tickets.                          |
+
+For official releases set `ORBIT_UPDATE_FEED=https://github.com/fncyyy/orbit-local-ai-hub/releases/latest/download/` and reuse the publisher key on every target. Upload `Orbit-update.json` and the matching `Orbit-<version>.tar.gz` from one build, plus all installers, to a release tagged `v<version>`. Publish the release as latest after verifying the assets. The signed update contains the shared runtime code for all platforms.
 
 The build does not upload releases to a feed. Distributing through Apple notarization requires signing identities and a configured notary profile. Test new signing and entitlement arrangements on a separate Mac before distributing them.

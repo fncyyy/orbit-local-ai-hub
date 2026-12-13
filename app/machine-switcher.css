@@ -1,0 +1,34 @@
+.machine-switcher { position: relative; flex: none; font: 550 13px/1.3 var(--orbit-sans); color: var(--session-text); }
+.machine-switcher summary {
+  display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 10px; cursor: pointer; border-radius: 10px; color: var(--session-accent);
+  background: var(--session-soft); list-style: none;
+}
+.machine-switcher summary::-webkit-details-marker { display: none; }
+.machine-switcher summary:hover,.machine-switcher[open] summary { box-shadow: inset 0 0 0 1px var(--session-accent); }
+.machine-switcher[open] summary svg:last-child { transform: rotate(180deg); }
+.machine-switcher nav {
+  position: absolute; z-index: 90; top: calc(100% + 8px); left: 0; width: min(235px,100vw - 32px); padding: 5px;
+  border: 1px solid var(--session-line); border-radius: 13px; background: var(--session-panel); box-shadow: 0 10px 35px #0002;
+}
+.machine-switcher nav :is(div,a) { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; }
+.machine-switcher nav div { color: var(--session-accent); }
+.machine-switcher nav span { flex: 1; min-width: 0; }
+.machine-switcher nav small {
+  display: block; color: var(--session-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px;
+}
+.machine-switcher nav a { color: var(--session-text); text-decoration: none; border-radius: 8px; }
+.machine-switcher nav a:is(:hover,:focus-visible) { background: var(--session-raised); }
+.setup-content .machine-switcher { position: absolute; top: 28px; left: 32px; }
+@media(max-width:860px) {
+  .setup-content:has(.machine-switcher) { padding-top: 72px; }
+  .setup-content .machine-switcher { top: 16px; left: 18px; }
+}
+@media(max-width:720px) {
+  .header-tools .machine-switcher summary { padding: 0 6px; gap: 4px; }
+  .header-tools .machine-switcher summary span { display: none; }
+}
+@media(max-width:560px) {
+  .header-tools:has(.machine-switcher) { position: relative; }
+  .header-tools .machine-switcher { position: static; }
+  .header-tools .machine-switcher nav { left: auto; right: 0; }
+}

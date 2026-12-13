@@ -27,10 +27,10 @@ enum WidgetClient {
             let snapshot = try JSONDecoder().decode(Dashboard.self, from: await request("api/dashboard", connection: connection))
             var prompt: PromptMeasurement?
             if let runtime = snapshot.runtime, runtime.healthy, runtime.sleeping != true,
-               let pid = snapshot.service(id: connection.serviceID)?.promptPID,
+               let service = snapshot.service(id: connection.serviceID), let pid = service.promptPID,
                let data = try? await request(connection.servicePath("logs"), connection: connection),
                let logs = try? JSONDecoder().decode(LogEnvelope.self, from: data) {
-                prompt = PromptMeasurement.latest(in: logs.logs, pid: pid)
+                prompt = PromptMeasurement.latest(in: logs.logs, pid: pid, processStart: service.processStart)
             }
             return .reading(snapshot, serviceID: connection.serviceID, prompt: prompt)
         } catch { return .offline }

@@ -16,6 +16,7 @@ import SwiftUI
         defer {
             CFPreferencesSetAppValue(WidgetAppearance.key as CFString, nil, domain as CFString)
             CFPreferencesSetAppValue(WidgetPreferences.key as CFString, nil, domain as CFString)
+            CFPreferencesSetAppValue("followDesktop" as CFString, nil, domain as CFString)
             CFPreferencesSetAppValue("desktopEndpoint" as CFString, nil, domain as CFString)
             CFPreferencesAppSynchronize(domain as CFString)
         }
@@ -58,6 +59,16 @@ import SwiftUI
         local.desktopReady(url)
         precondition(local.connection?.endpoint == url && local.endpointInput == fixture)
         precondition(WidgetHostStore(preferencesDomain: domain).connection?.endpoint == url)
+        let linux = OrbitConnection(endpoint: "https://linux.example.org", serviceID: "server")!
+        precondition(local.select(linux))
+        precondition(local.select(WidgetPreferences.discovered(domain: domain)!, local: true))
+        precondition(WidgetPreferences.saved(domain: domain) == linux && WidgetPreferences.load(domain: domain)?.endpoint == url)
+        local.desktopReady(URL(string: "http://127.0.0.1:9478")!)
+        precondition(local.connection?.endpoint.port == 9478 && WidgetPreferences.saved(domain: domain) == linux)
+        precondition(local.select(linux) && WidgetPreferences.load(domain: domain) == linux)
+        precondition(local.select(WidgetPreferences.discovered(domain: domain)!, local: true, forgetRemote: true))
+        precondition(WidgetPreferences.saved(domain: domain) == nil)
+        local.desktopReady(url)
         precondition(OrbitConnection(link: URL(string: "orbit-widget://connect?url=https%3A%2F%2Fexample.org&service=fixture")!)?.serviceID == "fixture")
         precondition(OrbitConnection(link: URL(string: "orbit-widget://connect?url=http%3A%2F%2Fexample.org&service=fixture")!) == nil)
         store.endpointInput = "https://user:secret@example.com"

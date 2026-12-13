@@ -5,7 +5,7 @@ Type=Application
 Icon=orbit
 Exec=/opt/orbit/node /opt/orbit/scripts/desktop/launch.mjs
 Terminal=false
-Categories=Development;Utility;
+Categories=Development;
 Actions=Stop;
 
 [Desktop Action Stop]

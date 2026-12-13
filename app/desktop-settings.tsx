@@ -1,16 +1,21 @@
 "use client";
 import { useEffect, useState } from "react";
-import { orbitPost, orbitRequest } from "./orbit-api";
+import { isMacBrowser, macPairingURL } from "./machine-links.mjs";
+import { orbitPost, orbitRequest, startPolling } from "./orbit-api";
 import "./desktop-settings.css";
 
 const endpoint = "/api/desktop";
 type Settings = {
   enabled: boolean;
   version: string;
+  hostname?: string;
+  platform?: "darwin" | "linux";
+  arch?: "arm64" | "x64";
+  available?: string | null;
   login: boolean;
   background: boolean;
   feed: boolean;
-  queued: string | null;
+  queued: "apply" | "rollback" | null;
   pending: boolean;
   staged: string | null;
   previous: string | null;
@@ -46,79 +51,193 @@ export function DesktopPresence() {
   return null;
 }
 
-export function DesktopSettings({ serviceId = "llama-cpp" }: { serviceId?: string }) {
+type Action = "check" | "stage" | "apply" | "rollback" | "cancel" | "folder" | "local" | "login" | "background";
+
+// Keep the release the user approved pinned through both requests. Another tab
+// can stage a different archive, or the publisher can release a newer version.
+export async function desktopAction(settings: Settings, name: Action, value?: boolean) {
+  if (name === "stage" && settings.available) {
+    const expectedVersion = settings.available;
+    const verified = await orbitPost<Settings>(endpoint, { action: "stage", expectedVersion });
+    if (verified.staged !== expectedVersion) throw new Error("The available version changed. Check for updates again.");
+    return orbitPost<Settings>(endpoint, { action: "apply", expectedVersion });
+  }
+  const expectedVersion = name === "rollback" ? settings.previous : name === "apply" ? settings.staged : undefined;
+  return orbitPost<Settings>(endpoint, { action: name, value, expectedVersion });
+}
+
+type ReleaseProps = { settings: Settings; busy: Action | ""; offline: boolean; error: string; message: string; action: (name: Action) => void };
+
+export function DesktopRelease({ settings, busy, offline, error, message, action }: ReleaseProps) {
+  const { platform, hostname, arch, version, previous, queued, pending, staged, available, feed, result } = settings;
+  const os = platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : "";
+  const disabled = Boolean(busy || pending || offline);
+  const target = queued === "rollback" ? previous : queued ? staged : (available ?? staged);
+  const prepared = Boolean(staged && target === staged);
+  const restarting = !!queued && (pending || offline);
+  let status = message || result;
+  if (restarting) status = "Restarting Orbit and checking the dashboard. This page will reconnect automatically.";
+  else if (offline) status = "Reconnecting to Orbit…";
+  else if (queued) status = "Waiting for chats, downloads and other work to finish. Orbit will back up settings before restarting.";
+  else if (busy === "stage") status = "Downloading and verifying the signed update…";
+  else if (busy === "local") status = "Verifying the signed update…";
+  else if (busy === "check") status = "Checking for a signed update…";
+  else if (pending) status = "A desktop operation is in progress…";
+  else if (available && !prepared) status = "Orbit will verify the download, then restart after active work finishes.";
+  else if (!status && prepared) status = "Update verified. Orbit will back up settings and restart after active work finishes.";
+  return (
+    <div className="desktop-release">
+      <header>
+        <div>
+          <h3>Orbit desktop</h3>
+          <p>
+            Version {version}
+            {target && <strong> → {target}</strong>}
+            {os && (
+              <span>
+                {" "}
+                · {os} {arch}
+                {hostname && ` on ${hostname}`}
+              </span>
+            )}
+          </p>
+        </div>
+        <div className="desktop-update-actions">
+          {queued ? (
+            <button disabled={disabled} onClick={() => action("cancel")}>
+              {restarting ? "Restarting…" : "Cancel restart"}
+            </button>
+          ) : (
+            <>
+              {feed && (
+                <button disabled={disabled} onClick={() => action(platform ? "check" : "stage")}>
+                  {busy === "check" || (busy === "stage" && !target) ? "Checking…" : target ? "Check again" : "Check for updates"}
+                </button>
+              )}
+              {target && (
+                <button className="console-primary" disabled={disabled} onClick={() => action(prepared ? "apply" : "stage")}>
+                  {busy === "stage" ? "Verifying…" : prepared ? "Restart when idle" : "Update when idle"}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </header>
+      {error && !offline ? <p role="alert">{error}</p> : status && <p role="status">{status}</p>}
+      {!queued && (
+        <>
+          <details>
+            <summary>Install a signed update from disk</summary>
+            <p>
+              Put <code>Orbit-update.json</code> and the matching <code>.tar.gz</code> archive in the updates folder on{" "}
+              {hostname || "the computer running Orbit"}. Verify both files before scheduling a restart.
+            </p>
+            <p>
+              For changes to the bundled runtime{platform === "darwin" && " or Mac widget"}, use the{" "}
+              <a href="https://github.com/fncyyy/orbit-local-ai-hub/releases/latest" target="_blank" rel="noreferrer">
+                latest installer
+              </a>
+              .
+            </p>
+            <button disabled={disabled} onClick={() => action("folder")}>
+              Open updates folder
+            </button>
+            <button disabled={disabled} onClick={() => action("local")}>
+              {busy === "local" ? "Verifying…" : "Verify update"}
+            </button>
+          </details>
+          {previous && (
+            <details>
+              <summary>Return to Orbit {previous}</summary>
+              <p>Orbit keeps your current data and restarts after active work finishes.</p>
+              <button disabled={disabled} onClick={() => action("rollback")}>
+                Return to {previous} when idle
+              </button>
+            </details>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function MacPairing({ pair, linux }: { pair: string; linux: boolean }) {
+  return (
+    <div className="recording-option desktop-pairing">
+      <div>
+        <strong>{linux ? "Link this Linux computer to Orbit on your Mac" : "Mac widget"}</strong>
+        <p>
+          {linux ? "Review the address in the Mac app and choose Link and Open." : "Review and save the connection in Widget Settings on your Mac."}
+        </p>
+      </div>
+      <a href={linux ? pair : pair.replace("orbit-desktop:", "orbit-widget:")}>{linux ? "Pair with Mac" : "Pair Mac widget"}</a>
+    </div>
+  );
+}
+
+export function DesktopSettings({ serviceId = "llama-cpp", hostPlatform }: { serviceId?: string; hostPlatform?: string }) {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState<Action | "">("");
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const queued = settings?.queued;
   const pending = settings?.pending;
+  const enabled = settings?.enabled;
+  const version = settings?.version;
   useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const status = await orbitRequest<Settings>(endpoint);
-        if (!active) return;
-        if (queued && !status.queued) {
+    if (busy || enabled === false) return;
+    return startPolling(
+      queued || pending || offline ? 2000 : 30000,
+      (signal) => orbitRequest<Settings>(endpoint, { signal }),
+      (next) => {
+        setOffline(false);
+        // A new worker can answer before its startup checks pass. Keep the
+        // installed version and wait for acceptance or automatic recovery.
+        if (queued && next.pending && !next.queued) {
+          setSettings((current) => current && { ...current, pending: true });
+          return;
+        }
+        if (version && next.enabled && !next.pending && next.version !== version) {
           window.location.reload();
           return;
         }
-        setSettings(status);
-      } catch {
-        if (active && queued) setMessage("Restarting Orbit and checking the dashboard…");
-      }
-    };
-    void refresh();
-    const timer = queued || pending ? window.setInterval(refresh, 2000) : undefined;
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [queued, pending]);
+        setSettings(next);
+      },
+      () => setOffline(true),
+    );
+  }, [busy, queued, pending, enabled, version, offline]);
   if (!settings) return null;
+  const host = settings.platform ?? hostPlatform?.split(" ")[0].toLowerCase();
+  const pair = host && isMacBrowser(navigator) ? macPairingURL(window.location.origin, serviceId) : null;
   if (!settings.enabled) {
-    if (window.location.protocol !== "https:") return null;
-    const params = new URLSearchParams({ url: window.location.origin, service: serviceId });
+    if (!pair) return null;
     return (
-      <section id="desktop" className="settings-block" tabIndex={-1}>
-        <header>
-          <div>
-            <h3>Mac widget</h3>
-            <p>Open Widget Settings in Orbit on this Mac, then review and save the connection.</p>
-          </div>
-          <a href={`orbit-desktop://connect?${params}`}>Pair Mac widget</a>
-        </header>
+      <section id="desktop" className="settings-block desktop-settings" tabIndex={-1}>
+        <MacPairing pair={pair} linux={host === "linux"} />
       </section>
     );
   }
-  async function action(name: string, value?: boolean) {
+  async function action(name: Action, value?: boolean) {
+    if (!settings || busy || settings.pending || offline) return;
     setBusy(name);
     setError("");
     setMessage("");
     try {
-      const updated = await orbitPost<Settings>(endpoint, { action: name, value });
+      const updated = await desktopAction(settings, name, value);
       setSettings(updated);
-      setMessage(updated.message ?? "");
+      setMessage(name === "check" && updated.available ? "" : name === "cancel" ? "Restart canceled." : (updated.message ?? ""));
     } catch (caught) {
       setError((caught as Error).message);
     } finally {
       setBusy("");
     }
   }
-  const disabled = Boolean(busy || settings.pending);
+  const disabled = Boolean(busy || settings.pending || offline);
   return (
     <section id="desktop" className="settings-block desktop-settings" tabIndex={-1}>
-      <header>
-        <div>
-          <h3>Orbit desktop</h3>
-          <p>Version {settings.version} · This computer</p>
-        </div>
-        {settings.feed && (
-          <button disabled={disabled || !!queued} onClick={() => void action("stage")}>
-            {busy === "stage" ? "Verifying…" : "Check for updates"}
-          </button>
-        )}
-      </header>
+      <DesktopRelease settings={settings} busy={busy} offline={offline} error={error} message={message} action={action} />
+      {pair && host === "linux" && <MacPairing pair={pair} linux />}
       <div className="recording-option">
         <div>
           <label htmlFor="desktop-login">Launch when I sign in</label>
@@ -144,43 +263,6 @@ export function DesktopSettings({ serviceId = "llama-cpp" }: { serviceId?: strin
           checked={settings.background}
           onChange={(e) => void action("background", e.target.checked)}
         />
-      </div>
-      <div className="desktop-release">
-        {queued ? (
-          <>
-            <p role="status">Orbit will restart when idle, back up your settings and check that the new version starts.</p>
-            <button disabled={disabled} onClick={() => void action("cancel")}>
-              Cancel restart
-            </button>
-          </>
-        ) : (
-          <>
-            {settings.staged && (
-              <button disabled={disabled} onClick={() => void action("apply")}>
-                Restart when idle to install {settings.staged}
-              </button>
-            )}
-            {settings.previous && (
-              <button disabled={disabled} onClick={() => void action("rollback")}>
-                Return to {settings.previous} when idle
-              </button>
-            )}
-            <details>
-              <summary>Install a signed update from disk</summary>
-              <p>
-                Put Orbit-update.json and its matching Orbit version archive in the updates folder. Orbit verifies both files before offering to
-                restart.
-              </p>
-              <button disabled={disabled} onClick={() => void action("folder")}>
-                Open updates folder
-              </button>
-              <button disabled={disabled} onClick={() => void action("local")}>
-                {busy === "local" ? "Verifying…" : "Verify update"}
-              </button>
-            </details>
-          </>
-        )}
-        {error ? <p role="alert">{error}</p> : (message || settings.result) && <p role="status">{message || settings.result}</p>}
       </div>
     </section>
   );

@@ -99,6 +99,7 @@ function buildMac() {
     resolve("mac-widget/Sources/AppearanceControls.swift"),
     resolve("mac-widget/Sources/OrbitPanel.swift"),
     resolve("mac-widget/Native/Host.swift"),
+    resolve("scripts/desktop/Dashboard.swift"),
     resolve("scripts/desktop/Orbit.swift"),
     "-o",
     join(bin, "Orbit"),

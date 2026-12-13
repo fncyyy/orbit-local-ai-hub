@@ -1,6 +1,13 @@
-.desktop-release { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.desktop-release details { flex-basis: 100%; font-size: 14px; }
-.desktop-release summary { cursor: pointer; font-weight: 500; }
+.desktop-settings { overflow-wrap: anywhere; }
+.desktop-pairing:only-child { border: 0; padding: 0; }
+.desktop-release { padding-bottom: 16px; }
+.desktop-release header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.desktop-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.desktop-release header p { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.desktop-release header strong,.desktop-settings a { color: var(--session-accent); font-weight: 600; }
+.desktop-settings a { flex-shrink: 0; text-decoration: underline; text-underline-offset: 3px; }
+.desktop-release details { font-size: 14px; margin-top: 12px; }
+.desktop-release summary { cursor: pointer; font-weight: 500; width: fit-content; }
 .desktop-release details p { margin: 10px 0; }
 .desktop-release details button { margin: 3px 8px 3px 0; }
-.desktop-release [role="alert"] { color: var(--danger); }
+.desktop-settings .desktop-release [role="alert"] { color: var(--session-error); }

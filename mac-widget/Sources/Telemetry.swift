@@ -1,6 +1,8 @@
 import Foundation
 
 struct Dashboard: Decodable {
+    struct System: Decodable { var platform: String? }
+    var system: System?
     var services: [Service]
     var runtime: Runtime?
     struct Service: Decodable {
@@ -9,6 +11,10 @@ struct Dashboard: Decodable {
         var state: String
         var pid: Int?
         var activeInference: Bool?
+        var manager: String?
+        var startedAt: String?
+
+        var processStart: String? { manager == "process" ? startedAt : nil }
 
         var promptPID: Int? { state == "running" && activeInference != false ? pid : nil }
     }
@@ -40,19 +46,35 @@ struct Dashboard: Decodable {
 
 struct LogEnvelope: Decodable {
     var logs: [Entry]
-    struct Entry: Decodable { var at: String?; var message: String; var pid: Int? }
+    struct Entry: Decodable { var at: String?; var message: String; var pid: Int?; var stream: String? }
 }
 
 struct PromptMeasurement: Equatable {
     var rate: Double
     var at: String?
-    static func latest(in logs: [LogEnvelope.Entry], pid: Int?) -> Self? {
+    static func latest(in logs: [LogEnvelope.Entry], pid: Int?, processStart: String? = nil) -> Self? {
         // The journal includes previous launches; never use a different process's rate.
         guard let pid else { return nil }
         let expression = try! NSRegularExpression(pattern: #"(?:prompt eval time|prompt processing).*?([0-9]+(?:\.[0-9]+)?) tokens per second"#)
+        // Older Orbit versions time-stamped stdout/stderr without attaching a PID.
+        // Never use this fallback for journals or across a subsequent start.
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let start = processStart.flatMap { try? format.parse($0) }
+        let replaced = start.map { since in
+            logs.contains { log in
+                guard log.stream == "orbit", log.message.hasPrefix("Starting "),
+                      let at = log.at, let date = try? format.parse(at) else { return false }
+                return date.timeIntervalSince(since) > 1
+            }
+        } ?? false
         for log in logs.reversed() {
-            // Local process output carries a PID field. systemd embeds it in the journal line.
-            guard log.pid.map({ $0 == pid }) ?? log.message.contains("[\(pid)]:") else { continue }
+            if let sourcePID = log.pid {
+                guard sourcePID == pid else { continue }
+            } else if log.stream == "stderr" || log.stream == "stdout" {
+                guard !replaced, let start, let at = log.at, let date = try? format.parse(at), date >= start else { continue }
+            } else {
+                guard log.message.contains("[\(pid)]:") else { continue }
+            }
             let text = log.message as NSString
             guard let match = expression.firstMatch(in: log.message, range: NSRange(location: 0, length: text.length)),
                   let rate = Double(text.substring(with: match.range(at: 1))), rate.isFinite, rate > 0 else { continue }
@@ -126,16 +148,30 @@ enum WidgetPreferences {
         return OrbitConnection(endpoint: address, serviceID: OrbitService.defaultID)
     }
 
-    static func load(domain: String = domain) -> OrbitConnection? {
+    static func saved(domain: String = domain) -> OrbitConnection? {
         CFPreferencesAppSynchronize(domain as CFString)
         guard let value = CFPreferencesCopyAppValue(key as CFString, domain as CFString) as? [String: String],
-              let endpoint = value["endpoint"], let serviceID = value["serviceID"] else { return discovered(domain: domain) }
+              let endpoint = value["endpoint"], let serviceID = value["serviceID"] else { return nil }
         return OrbitConnection(endpoint: endpoint, serviceID: serviceID)
+    }
+
+    static func load(domain: String = domain) -> OrbitConnection? {
+        let connection = saved(domain: domain)
+        let local = CFPreferencesCopyAppValue("followDesktop" as CFString, domain as CFString) as? Bool
+        return local == true ? discovered(domain: domain) : connection ?? discovered(domain: domain)
+    }
+
+    static func followDesktop(forgetRemote: Bool, domain: String = domain) -> Bool {
+        guard discovered(domain: domain) != nil else { return false }
+        if forgetRemote { CFPreferencesSetAppValue(key as CFString, nil, domain as CFString) }
+        CFPreferencesSetAppValue("followDesktop" as CFString, kCFBooleanTrue, domain as CFString)
+        return CFPreferencesAppSynchronize(domain as CFString)
     }
 
     @discardableResult static func save(_ connection: OrbitConnection, domain: String = domain) -> Bool {
         let value = ["endpoint": connection.endpoint.absoluteString, "serviceID": connection.serviceID]
         CFPreferencesSetAppValue(key as CFString, value as CFDictionary, domain as CFString)
+        CFPreferencesSetAppValue("followDesktop" as CFString, nil, domain as CFString)
         return CFPreferencesAppSynchronize(domain as CFString)
     }
 }
