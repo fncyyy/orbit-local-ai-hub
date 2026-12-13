@@ -148,7 +148,11 @@ test("signed desktop update, verified restart, rollback and recovery after faile
   // The runtime's fetch still handles its own loopback health probes. Feed
   // requests read the same isolated fixture as the offline installer.
   const runtime = `
+    import { existsSync } from "node:fs";
     import { readFile } from "node:fs/promises";
+    // Other desktop suites bind 9475 and its fallback range concurrently.
+    // Ask the OS for a free first port, then exercise the launcher's port reuse.
+    if (!existsSync("orbit.config.json")) process.env.ORBIT_PORT = "0";
     const request = globalThis.fetch;
     globalThis.fetch = async (url, opts) => String(url).startsWith("https://publisher.example.com/")
       ? new Response(await readFile("updates/inbox/" + url.pathname.slice(1)))
