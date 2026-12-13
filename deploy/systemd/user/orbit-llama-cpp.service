@@ -1,0 +1,25 @@
+[Unit]
+Description=Orbit-managed llama.cpp server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__ORBIT_ROOT__
+Environment=__NODE_PATH_ENV__
+ExecStart=__LAUNCH_SCRIPT__ __LAUNCH_CONFIG__
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=8
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=false
+RestrictSUIDSGID=true
+LockPersonality=true
+LimitNOFILE=1048576
+
+# Installation never enables or starts inference; configure a model first.
+[Install]
+WantedBy=default.target

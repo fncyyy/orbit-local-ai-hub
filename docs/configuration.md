@@ -1,0 +1,119 @@
+# Configuration and deployment
+
+## Files and supported modes
+
+`npm run setup -- --help` lists the supported setup flags. Paths supplied to setup
+must be absolute. Model folders and an explicitly supplied executable/model must
+exist. The default managed service ID is `llama-cpp`; the unit name is configurable.
+
+| File | Purpose |
+| --- | --- |
+| `orbit.config.json` | UI target, indexed model folders, inference URL, allow-listed service definitions |
+| `data/llama-launch.json` | Executable, working directory, structured launch fields and shell-free argv |
+| `data/orbit-state.sqlite` | Installed private presets, benchmark prompts/answers, jobs and saved reports |
+| `data/gateway-private.json` | App-key hashes and captured launch aliases |
+| `data/notifications-private.json` | Notification destinations and tokens |
+| `data/dev/` | Isolated local development configuration and state |
+
+The root config, data directory, database sidecars, configuration temporary files,
+and backups are ignored by Git. Other private directories belong outside the
+checkout, or need their own ignore rules before publishing. Settings export excludes
+gateway/notification credentials. Preserve those registries separately when migrating.
+Back up SQLite through SQLite backup tooling or with the backend stopped; copying
+an active main database alone can omit its WAL.
+
+Linux installs use **user services for the UI, backend, and inference**, because
+Orbit manages units through `systemctl --user`. Install under the same user who owns
+your model files. Linger keeps the user service manager alive after logout. Native
+widgets use a private HTTPS Tailscale Serve URL or the local backend URL. The widget
+does not currently supply Basic authentication credentials; see its README.
+
+## Setup examples
+
+```bash
+npm run setup -- \
+  --executable "/opt/llama.cpp/build/bin/llama-server" \
+  --model-dir "$HOME/models" \
+  --model-dir "/mnt/Models and data" \
+  --model-port 8080 \
+  --ui-port 3000 \
+  --backend-port 9472
+```
+
+Loopback `127.0.0.1` is the default inference bind. A Tailscale IPv4 address or
+explicit `0.0.0.0` can be selected; a raw model endpoint bound to all interfaces
+bypasses Orbit’s authentication/queue. Use the Orbit `/v1` gateway for clients and
+keep the raw inference endpoint private. Existing saved bind addresses are preserved.
+
+After setup, edit `orbit.config.json` to add model roots or allow-listed services.
+An inference service needs both `systemd.unit` and `launcher.configPath`. Its health
+URL and `inference.chatUrl` must match its actual port/bind. `uiTarget` must match
+the production UI port. Run the installer to render/start the user UI/backend units;
+setup by itself does not install or start services.
+
+The launch JSON specifies your executable and working directory. The UI updates
+model/launch fields and checks the installed binary’s flag support before launching.
+Extra flags stay explicit; executable paths are not accepted from browser requests.
+Different llama.cpp forks may support different flags—use preflight before starting.
+
+## Environment variables
+
+Use shell environment variables for local commands, or a systemd user drop-in for
+installed services. Setup configuration is JSON; copying a `.env` file is not
+required. Environment values are read when a process starts.
+
+| Variable | Default / use |
+| --- | --- |
+| `ORBIT_CONFIG` | Root private `orbit.config.json`; explicitly selects config for `npm run dev` |
+| `ORBIT_DATA_DIR` | Setup’s private state/launcher directory, normally `data/` |
+| `ORBIT_STATE` | Installed `data/orbit-state.json` pathname; SQLite replaces the extension with `.sqlite`. `npm run dev` ignores it. |
+| `ORBIT_GATEWAY_STATE` | `gateway-private.json` beside installed state |
+| `ORBIT_HOST` | Backend bind, normally `127.0.0.1` |
+| `ORBIT_PORT` | Backend port, normally `9472` |
+| `ORBIT_ALLOWED_HOSTS` | Additional trusted Host names/IPs, comma-separated |
+| `ORBIT_REQUIRE_TAILSCALE_IDENTITY` | `true` for Serve installations; `false` for local development |
+| `ORBIT_BASIC_AUTH_USER`, `ORBIT_BASIC_AUTH_PASSWORD` | Optional direct-tailnet Basic credentials; both required |
+| `ORBIT_UI_PORT` | Local dev UI port, normally `5191` |
+| `ORBIT_DEV_BACKEND` | `dev:ui` loopback proxy URL, e.g. `http://127.0.0.1:19472` |
+| `ORBIT_DEV_IDENTITY` | Identity for a trusted loopback development tunnel |
+| `ORBIT_NODE_PATH`, `ORBIT_NPM_PATH` | Installer tool paths, useful with user-managed Node installations |
+| `NEXT_PUBLIC_SITE_URL` | Optional public metadata URL; no hosting is configured |
+| `ORBIT_VERIFY_URL`, `ORBIT_VERIFY_SERVICE_ID` | Explicit deployment-verification target and service ID |
+| `ORBIT_VERIFY_BASIC_USER`, `ORBIT_VERIFY_BASIC_PASSWORD` | Optional Basic credentials for operator verification |
+
+Development uses separate state and gateway files in `data/dev/`, even when a real
+config is explicitly selected. Its launcher/model configuration can still affect
+the selected service, so select that config deliberately. Use `npm run dev:ui` for
+an existing installed backend without creating a second backend.
+
+To change an installed backend port, set it in the setup/installer unit rendering
+and update your Serve mapping. To change the UI port, update both the rendered UI
+unit and `uiTarget`. Existing files are not silently overwritten by setup flags.
+
+## Existing installations
+
+Keep a backup and read `--help` before migration. `--upgrade` adds the configurable
+launcher to a legacy `llama-cpp` definition while preserving its executable and
+arguments. `--replace-units` replaces differing unit files only after backing them
+up. Apply service restarts yourself at a suitable time.
+
+`scripts/enable-configurable-llama.sh` prepares a legacy launcher/unit without
+starting a model. `scripts/adopt-qwen-systemd.sh` is a compatibility entry point for
+explicit adoption of an existing llama-server process; despite its historical
+filename it uses supplied/private configuration rather than a Qwen-specific path.
+Consult each script’s help for its required flags and lifecycle effects. None is
+part of ordinary startup.
+
+For optional direct-tailnet access, `scripts/configure-tailnet-direct.sh` verifies
+the machine’s Tailscale IP, saves a private generated Basic password and a backend
+drop-in, and restarts the backend. The normal HTTPS Serve deployment is recommended.
+
+## Verification
+
+`npm test` and widget tests use disposable fixtures and never call a real model.
+Scripts named `verify-*` are explicit operator tools: some send real prompts,
+download a public fixture, or launch/tune/restore configurations. Read the script
+before running it against an installation. They are not run by CI or local startup.
+Set `ORBIT_VERIFY_URL` for another backend and `ORBIT_VERIFY_SERVICE_ID` when its
+inference service ID differs. Verification identity headers are trusted only on the
+loopback Serve backend; they are not authentication for a public reverse proxy.

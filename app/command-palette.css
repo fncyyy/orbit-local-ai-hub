@@ -1,0 +1,167 @@
+.command-palette {
+  width: min(580px, calc(100vw - 28px)); max-height: min(520px, calc(100dvh - 80px)); margin: 12vh auto auto; padding: 0; display: flex;
+  flex-direction: column; color: var(--session-text); background: var(--session-panel); border: 1px solid var(--session-line); border-radius: 12px;
+  box-shadow: 0 24px 80px #0004; overflow: hidden; font-family: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+}
+.command-palette:not([open]) { display: none; }
+.command-palette::backdrop { background: #10181370; }
+.command-palette-search {
+  display: flex; align-items: center; gap: 11px; padding: 0 16px; min-height: 54px; border-bottom: 1px solid var(--session-line);
+  color: var(--session-muted);
+}
+.command-palette-search input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--session-text); font: inherit; font-size: 16px;
+}
+.command-palette kbd {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--session-line); border-radius: 4px;
+  color: var(--session-muted); font: 11px/1 ui-monospace, monospace;
+}
+.command-palette ul { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 6px; scrollbar-width: thin; }
+.command-palette-group {
+  margin: 10px 10px 5px; color: var(--session-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.command-palette li button {
+  display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 11px; width: 100%; min-height: 40px; padding: 0 10px; border: 0;
+  border-radius: 7px; background: transparent; color: var(--session-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.command-palette li button svg { color: var(--session-muted); }
+.command-palette li button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette li button small { color: var(--session-muted); font-size: 12px; }
+.command-palette li button[aria-selected="true"] { background: var(--session-raised); }
+.command-palette li button[aria-selected="true"] svg { color: var(--session-accent); }
+.command-palette-empty { padding: 26px; text-align: center; color: var(--session-muted); font-size: 14px; }
+.command-palette footer {
+  display: flex; gap: 18px; padding: 10px 16px; border-top: 1px solid var(--session-line); color: var(--session-muted); font-size: 12px;
+}
+.command-palette footer span { display: inline-flex; align-items: center; gap: 4px; }
+@media (pointer: coarse) {
+  .command-palette footer { display: none; }
+}
+.session-console .palette-trigger {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 35px; padding: 0 10px 0 12px; border: 1px solid var(--line); border-radius: 18px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.session-console .palette-trigger:hover { color: var(--session-accent); }
+.session-console .palette-trigger kbd { font: 11px/1 ui-monospace, monospace; padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; }
+.session-console .notify-toggle {
+  display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid var(--line); border-radius: 50%; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+.session-console .notify-toggle[aria-pressed="true"] { color: var(--session-accent); border-color: var(--session-accent); }
+.session-console .notify-toggle:hover { color: var(--session-accent); }
+@media (max-width: 760px) {
+  .session-console .palette-trigger span, .session-console .palette-trigger kbd { display: none; }
+  .session-console .palette-trigger { width: 35px; padding: 0; justify-content: center; border-radius: 50%; }
+}
+
+/* Running jobs tray */
+.session-console .job-tray { position: relative; }
+.session-console .job-tray-trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 35px; height: 35px; padding: 0 9px;
+  border: 1px solid var(--line); border-radius: 18px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.session-console .job-tray-trigger.busy { color: var(--session-accent); border-color: var(--session-accent); }
+.session-console .job-tray-trigger b { font-weight: 600; }
+.job-tray-spin { animation: job-tray-spin 1.2s linear infinite; }
+@keyframes job-tray-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .job-tray-spin { animation: none; }
+}
+.session-console .job-tray-panel {
+  position: absolute; z-index: 90; top: calc(100% + 8px); right: 0; width: min(380px, calc(100vw - 24px));
+  max-height: min(480px, calc(100dvh - 100px)); overflow-y: auto; padding: 14px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 11px; box-shadow: 0 18px 50px #0003;
+}
+.session-console .job-tray-panel header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.session-console .job-tray-panel h2 { font-size: 14px; font-weight: 600; }
+.session-console .job-tray-panel header button {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  cursor: pointer;
+}
+.session-console .job-tray-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.session-console .job-tray-panel li { padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.session-console .job-tray-heading { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+.session-console .job-tray-heading span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.session-console .job-tray-heading span.waiting { color: var(--amber); }
+.session-console .job-tray-panel li > p {
+  margin: 3px 0 9px; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap;
+}
+.session-console .job-tray-panel progress {
+  width: 100%; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--line-soft);
+  accent-color: var(--session-accent);
+}
+.session-console .job-tray-panel progress::-webkit-progress-bar { background: var(--line-soft); }
+.session-console .job-tray-panel progress::-webkit-progress-value { background: var(--session-accent); }
+.session-console .job-tray-panel progress::-moz-progress-bar { background: var(--session-accent); }
+.session-console .job-tray-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--muted); font-size: 12px;
+}
+.session-console .job-tray-meta > div { display: flex; gap: 4px; flex-shrink: 0; }
+.session-console .job-tray-meta button {
+  display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent;
+  color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.session-console .job-tray-meta button.danger { color: var(--session-error); border-color: var(--session-error); }
+.session-console .job-tray-meta button:disabled { opacity: 0.5; cursor: progress; }
+.session-console .job-tray-empty { margin: 4px 0 2px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+
+/* Stacked toasts */
+.toast-stack {
+  position: fixed; right: 22px; bottom: 22px; z-index: 120; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  max-width: min(460px, calc(100vw - 32px)); pointer-events: none;
+}
+.toast-item {
+  display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 7px 8px 7px 14px; pointer-events: auto; color: var(--session-text);
+  background: var(--session-panel); border: 1px solid var(--session-line); border-radius: 9px; box-shadow: 0 8px 30px #00000024;
+  font-family: "Avenir Next", Avenir, "Segoe UI", sans-serif; font-size: 14px; line-height: 1.45; animation: toast-in 0.2s ease;
+}
+.toast-item.success > svg { color: var(--session-positive); flex-shrink: 0; }
+.toast-item.error { border-color: var(--session-error); }
+.toast-item.error > svg { color: var(--session-error); flex-shrink: 0; }
+.toast-item > span { overflow-wrap: anywhere; }
+.toast-item button { flex-shrink: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
+.toast-item .toast-action {
+  padding: 4px 10px; border: 1px solid var(--session-line); border-radius: 6px; color: var(--session-accent); font-size: 13px; font-weight: 600;
+}
+.toast-item .toast-dismiss { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 5px; color: var(--session-muted); }
+@media (prefers-reduced-motion: reduce) {
+  .toast-item { animation: none; }
+}
+@media (max-width: 700px) {
+  .toast-stack { left: 16px; right: 16px; bottom: 72px; max-width: none; align-items: stretch; }
+}
+
+/* Shared confirmation and text dialogs */
+.orbit-dialog {
+  width: min(460px, calc(100vw - 32px)); margin: auto; padding: 24px; color: var(--session-text); background: var(--session-panel);
+  border: 1px solid var(--session-line); border-radius: 12px; box-shadow: 0 20px 80px #0004;
+  font-family: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+}
+.orbit-dialog::backdrop { background: #10181388; }
+.orbit-dialog h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.orbit-dialog p { margin: 12px 0 0; color: var(--session-muted); font-size: 14px; line-height: 1.6; }
+.orbit-dialog label { display: grid; gap: 6px; margin-top: 16px; font-size: 13px; color: var(--session-muted); }
+.orbit-dialog input {
+  min-height: 38px; padding: 0 11px; border: 1px solid var(--session-line); border-radius: 7px; background: var(--session-bg);
+  color: var(--session-text); font: inherit; font-size: 14px;
+}
+.orbit-dialog footer { display: flex; justify-content: flex-end; gap: 9px; margin-top: 22px; }
+.orbit-dialog footer button {
+  min-height: 36px; padding: 0 15px; border: 1px solid var(--session-line); border-radius: 8px; background: transparent; color: var(--session-text);
+  font: inherit; font-size: 14px; cursor: pointer;
+}
+.orbit-dialog footer button.primary { border-color: var(--session-accent); background: var(--session-accent); color: var(--session-accent-ink); }
+.orbit-dialog footer button.danger { border-color: var(--session-error); background: var(--session-error); color: #fff; }
+.orbit-dialog footer button:disabled { opacity: 0.5; cursor: not-allowed; }
+.orbit-dialog :is(button, input):focus-visible { outline: 2px solid var(--session-accent); outline-offset: 2px; }
+.orbit-dialog select, .orbit-dialog textarea {
+  padding: 8px 11px; border: 1px solid var(--session-line); border-radius: 7px; background: var(--session-bg); color: var(--session-text);
+  font: inherit; font-size: 14px;
+}
+.orbit-dialog textarea { resize: vertical; line-height: 1.5; }
+.save-check-dialog { width: min(540px, calc(100vw - 32px)); }
+.orbit-dialog .save-check-hint { font-size: 12.5px; margin-top: 8px; }
+.orbit-dialog .save-check-error { color: var(--session-error); }
+[data-theme="dark"] .orbit-dialog footer button.danger { color: #3a1d19; }

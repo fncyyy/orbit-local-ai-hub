@@ -1,0 +1,56 @@
+name: Desktop packages
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install as a disposable user and verify rendered user units
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo useradd --create-home orbit-smoke
+          sudo loginctl enable-linger orbit-smoke
+          uid=$(id -u orbit-smoke)
+          sudo systemctl start "user@$uid.service"
+          sudo -u orbit-smoke mkdir /home/orbit-smoke/orbit
+          git archive HEAD | sudo -u orbit-smoke tar -xf - -C /home/orbit-smoke/orbit
+          sudo -Hu orbit-smoke env PATH="$PATH" XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" bash -eu <<'END'
+            cd "$HOME/orbit"
+            bash scripts/install-ubuntu-user.sh
+            systemd-analyze --user verify "$HOME/.config/systemd/user"/orbit-*.service
+            systemctl --user is-active orbit-ui.service orbit-backend.service
+            if systemctl --user is-active --quiet orbit-llama-cpp.service; then exit 1; fi
+            curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:9472/api/health
+            curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:9472/ -o /dev/null
+            systemctl --user stop orbit-ui.service orbit-backend.service
+          END
+      - name: Build and smoke-test the installed Debian package
+        run: |
+          npm ci
+          npm run desktop:build
+          sudo apt-get install -y ./out/desktop/Orbit-linux-x64.deb desktop-file-utils
+          desktop-file-validate /usr/share/applications/orbit.desktop
+          node scripts/desktop/smoke.mjs
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run desktop:build
+      - run: node scripts/desktop/smoke.mjs

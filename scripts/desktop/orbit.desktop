@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Orbit
+Comment=Open your local AI command center
+Type=Application
+Icon=orbit
+Exec=/opt/orbit/node /opt/orbit/scripts/desktop/launch.mjs
+Terminal=false
+Categories=Development;Utility;
+Actions=Stop;
+
+[Desktop Action Stop]
+Name=Quit Orbit
+Exec=/opt/orbit/node /opt/orbit/scripts/desktop/launch.mjs --stop

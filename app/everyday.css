@@ -1,0 +1,152 @@
+/* Everyday workspace. Keep labels visible for the five primary destinations. */
+.session-console[data-advanced="false"] .session-host { visibility: hidden; }
+.session-console[data-advanced="false"] .header-tools { margin-left: auto; }
+.session-console[data-advanced="false"] .console-rail nav { gap: 12px; }
+.session-console[data-advanced="false"] .console-rail nav a {
+  height: 63px; width: 68px; display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center;
+}
+.session-console[data-advanced="false"] .console-rail nav a .nav-copy {
+  position: static; clip-path: none; width: auto; height: auto; font-size: 11px; font-weight: 500; line-height: 1.2;
+}
+.session-console[data-advanced="false"] .console-rail nav a::after { display: none; }
+.console.session-console .workspace :is(.settings-workspace,.everyday-launch) { max-width: 1030px; }
+.session-console .everyday-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin: 15px 0 32px; }
+.session-console .everyday-heading h2 { font: 400 36px/1.2 Optima,Palatino,serif; letter-spacing: -.8px; margin: 0 0 8px; }
+.session-console .everyday-heading p { color: var(--muted); line-height: 1.5; margin: 0; max-width: 58ch; }
+.session-console .everyday-launch .settings-block { padding: clamp(18px,3vw,34px); }
+.session-console :is(.everyday-heading,.everyday-launch,.settings-workspace) button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; line-height: 1.3;
+}
+.session-console .everyday-heading button {
+  background: var(--panel); border: 1px solid var(--line); padding: 10px 14px; border-radius: 9px; flex-shrink: 0;
+}
+.session-console :is(.everyday-launch,.settings-workspace) .evaluation-actions { flex-wrap: wrap; }
+.session-console .everyday-model { display: grid; gap: 10px; }
+.session-console :is(.everyday-model,.recording-option) select {
+  background: var(--bg); color: var(--text); border-radius: 9px; border: 1px solid var(--line); padding: 12px 14px; max-width: 100%;
+}
+.session-console .everyday-model select { min-width: 0; width: 100%; font-size: 16px; }
+.session-console .everyday-choices {
+  padding: 0; margin: 32px 0 24px; min-inline-size: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; border: none;
+}
+.session-console .everyday-choices legend,.session-console .everyday-model label { padding: 0; font-weight: 600; font-size: 15px; }
+.session-console .everyday-choices legend { margin-bottom: 12px; }
+.session-console .everyday-choices label {
+  display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 20px 16px; cursor: pointer;
+  transition: background .16s, border-color .16s;
+}
+.session-console .everyday-choices label:hover { border-color: var(--session-positive); }
+.session-console .everyday-choices label[data-selected="true"] { border-color: var(--session-positive); background: var(--line-soft); }
+.session-console .everyday-choices input { accent-color: var(--session-positive); margin: 3px 0; }
+.session-console .everyday-launch strong { font-weight: 600; font-size: 15px; }
+.session-console :is(.everyday-launch,.found-server) small {
+  font-size: 13px; display: block; color: var(--muted); line-height: 1.5; margin-top: 4px;
+}
+.session-console .everyday-estimate { display: flex; align-items: center; gap: 12px; padding: 22px 0; border-top: 1px solid var(--line); }
+.session-console .everyday-estimate svg { flex: none; color: var(--session-positive); }
+.session-console .everyday-launch .evaluation-actions button { min-height: 44px; padding-inline: 22px; }
+.session-console :is(.settings-workspace,.everyday-launch) [role="alert"] { color: var(--session-error); overflow-wrap: anywhere; }
+.session-console :is(.settings-workspace,.everyday-launch) :is(button,select):not(:disabled) { cursor: pointer; }
+.session-console .settings-workspace .advanced-switch { background: transparent; padding: 6px; border: none; flex-shrink: 0; }
+.session-console .advanced-switch i { display: inline-block; height: 21px; width: 36px; border-radius: 12px; padding: 3px; background: var(--muted); }
+.session-console .advanced-switch i::after {
+  content: ""; display: block; background: var(--panel); border-radius: 100%; width: 15px; height: 15px; transition: transform .18s;
+}
+.session-console .advanced-switch[aria-checked="true"] i { background: var(--session-positive); }
+.session-console .advanced-switch[aria-checked="true"] i::after { transform: translateX(15px); }
+.session-console .settings-workspace .folder-path { word-break: break-word; flex: 1; }
+.session-console .settings-workspace .found-server {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.session-console .settings-workspace .found-server .evaluation-actions { max-width: 100%; }
+.session-console .settings-workspace .restore-models { background: var(--line-soft); border-radius: 10px; padding: 16px; }
+.session-console .restore-models label { display: flex; gap: 10px; margin-top: 12px; }
+.session-console .settings-workspace .settings-block p { line-height: 1.55; }
+@media (max-width: 880px) {
+  .session-console .everyday-heading { align-items: flex-start; flex-direction: column; }
+
+  .session-console .everyday-choices label { padding: 14px; }
+  .session-console .everyday-heading h2 { font-size: 29px; }
+  .session-console[data-advanced="false"] .console-rail nav { gap: 4px; }
+  .session-console[data-advanced="false"] .console-rail nav a { width: 56px; height: 54px; }
+  .session-console[data-advanced="false"] .console-rail nav a .nav-copy { font-size: 10px; }
+  .session-console .settings-workspace .recording-option { flex-wrap: wrap; }
+}
+@media (max-width: 640px) {
+  .session-console[data-advanced="false"] .console-rail nav { justify-content: space-around; }
+  .session-console[data-advanced="false"] .console-rail nav a:last-child { margin: 0; }
+  .session-console .settings-workspace .evaluation-heading { gap: 12px; }
+  .session-console .everyday-launch .evaluation-actions button { width: 100%; }
+}
+.session-console .everyday-launch .settings-block .evaluation-actions button {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px; transition: background .16s;
+}
+.session-console .everyday-launch .settings-block .evaluation-actions button:hover { background: var(--line-soft); }
+.session-console .everyday-launch .settings-block .evaluation-actions .console-primary {
+  color: var(--session-accent-ink); background: var(--session-accent); border-color: var(--session-accent);
+}
+.session-console .everyday-launch .settings-block .evaluation-actions .console-primary:hover {
+  background: color-mix(in srgb,var(--session-accent),var(--text) 18%);
+}
+.session-console .settings-workspace .recording-option:has(input[type="checkbox"]) {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+}
+
+/* The same computer-use choice appears during setup and when switching models. */
+.computer-use,.cache-picker { min-width: 0; margin: 0 0 24px; padding: 0; border: 0; }
+.computer-use,.cache-picker>div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.computer-use legend,.cache-picker legend,.manual-context { font: 600 15px/1.4 var(--orbit-sans); margin-bottom: 10px; color: var(--session-text); }
+.computer-use label,.cache-picker label {
+  display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid var(--session-line); border-radius: 11px; cursor: pointer;
+  color: var(--session-text); font-size: 14px; line-height: 1.45;
+}
+.computer-use strong { font-weight: 600; }
+.computer-use small,.cache-picker small { display: block; color: var(--session-muted); font-size: 13px; margin-top: 3px; line-height: 1.45; }
+.computer-use label[data-selected=true],.cache-picker label[data-selected=true],.session-console .everyday-choices label[data-selected=true] {
+  border-color: var(--session-accent); background: var(--session-soft);
+}
+.computer-use label:hover,.cache-picker label:hover,.session-console .everyday-choices label:hover { border-color: var(--session-accent); }
+.computer-use input,.cache-picker input,.session-console .everyday-choices input { accent-color: var(--session-accent); flex: none; margin: 3px 0; }
+.cache-picker label:has(input:disabled) { opacity: .6; cursor: not-allowed; }
+.core-count { display: block; }
+.session-console .everyday-choices label { padding: 14px; }
+.session-console .everyday-choices legend { margin-bottom: 10px; }
+.cache-help summary {
+  display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--session-accent); font-size: 13px; min-height: 32px; width: fit-content;
+  margin: -8px 0 6px;
+}
+.cache-help summary::-webkit-details-marker { display: none; }
+.session-console .everyday-launch .cache-help p { font-size: 14px; max-width: 76ch; color: var(--session-muted); margin: 0 0 14px; line-height: 1.6; }
+.manual-context { display: grid; gap: 7px; margin-bottom: 20px; }
+.session-console .everyday-launch .manual-context input {
+  width: min(100%,290px); padding: 10px 12px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 9px;
+  font-size: 16px;
+}
+.session-console .everyday-launch .simple-warning {
+  display: flex; align-items: flex-start; gap: 10px; margin: 12px 0; font-size: 14px; color: var(--session-warning); line-height: 1.55;
+}
+.simple-warning svg { flex: none; }
+
+@media(max-width:980px) {
+  .session-console .everyday-choices { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:540px) {
+  .computer-use,.cache-picker>div { grid-template-columns: 1fr; gap: 8px; }
+  .session-console .everyday-choices label,.computer-use label,.cache-picker label { padding: 12px; gap: 7px; }
+  .session-console .everyday-choices { gap: 8px; }
+  .session-console .everyday-choices strong { font-size: 14px; }
+  .session-console .everyday-choices small { font-size: 12px; }
+}
+
+.session-console .everyday-estimate .estimate-risk,.session-console .everyday-launch .settings-block .simple-warning {
+  color: var(--session-warning);
+}
+@media(min-width:981px) {
+  .session-console .everyday-launch.page-body { padding-block: 20px; }
+  .session-console .everyday-launch .everyday-heading { margin: 0 0 20px; }
+  .session-console .everyday-launch .everyday-choices { margin: 20px 0; }
+  .session-console .everyday-launch .settings-block { padding: 24px; }
+  .session-console .everyday-launch .everyday-estimate { padding-block: 14px; }
+  .session-console .everyday-launch :is(.computer-use,.cache-picker) { margin-bottom: 16px; }
+}

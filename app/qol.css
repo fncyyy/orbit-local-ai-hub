@@ -1,0 +1,274 @@
+/* Styles for the quality-of-life additions: alerts, sparklines, setup, models, logs, chat. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Header: clickable refresh label and host alerts */
+.session-console button.connection-state { border: 0; background: transparent; font: inherit; cursor: pointer; padding: 6px 4px; }
+.session-console button.connection-state:hover { text-decoration: underline; text-underline-offset: 3px; }
+.session-console .host-alerts { position: relative; }
+.session-console .host-alerts-trigger {
+  display: inline-flex; align-items: center; gap: 5px; height: 35px; padding: 0 11px; border: 1px solid var(--amber); border-radius: 18px;
+  background: transparent; color: var(--amber); font: inherit; font-size: 13px; cursor: pointer;
+}
+.session-console .host-alerts-trigger.critical { border-color: var(--session-error); color: var(--session-error); }
+.session-console .host-alerts-panel {
+  position: absolute; z-index: 90; top: calc(100% + 8px); right: 0; width: min(340px, calc(100vw - 24px)); padding: 14px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 11px; box-shadow: 0 18px 50px #0003;
+}
+.session-console .host-alerts-panel h2 { margin: 0 0 9px; font-size: 14px; font-weight: 600; }
+.session-console .host-alerts-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.session-console .host-alerts-panel li { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--amber); border-radius: 8px; }
+.session-console .host-alerts-panel li.critical { border-left-color: var(--session-error); }
+.session-console .host-alerts-panel li p { margin: 3px 0 7px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.session-console .host-alerts-panel li button {
+  display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent;
+  color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.session-console .host-alerts-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+
+/* Resource sparklines */
+.resource-sparkline { display: block; width: 100%; height: 22px; margin: 6px 0 2px; overflow: visible; }
+.resource-sparkline path { fill: none; stroke: var(--session-accent); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.resource-sparkline path.secondary { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; }
+.resource-sparkline.empty { height: 22px; margin: 6px 0 2px; }
+
+/* Shortcut help */
+.shortcut-help header { display: flex; align-items: center; justify-content: space-between; }
+.shortcut-help header button {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--session-muted);
+  cursor: pointer;
+}
+.shortcut-help dl { display: grid; gap: 2px; margin: 14px 0 0; }
+.shortcut-help dl > div {
+  display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--session-raised);
+}
+.shortcut-help dt { display: flex; gap: 4px; align-items: center; }
+.shortcut-help dt span { display: inline-flex; gap: 4px; align-items: center; }
+.shortcut-help dt small { color: var(--session-muted); font-size: 11px; }
+.shortcut-help dd { margin: 0; font-size: 14px; }
+.shortcut-help kbd {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border: 1px solid var(--session-line); border-radius: 5px;
+  color: var(--session-text); font: 12px/1 ui-monospace, monospace;
+}
+
+/* Models */
+.console .recent-models { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.console .recent-models > span {
+  color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; margin-right: 4px;
+}
+.console .recent-models button {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 280px; padding: 5px 12px 5px 5px; overflow: hidden; border: 1px solid var(--line);
+  border-radius: 20px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer;
+}
+.console .recent-models button.selected { border-color: var(--session-accent); }
+.console .recent-models .model-badge { width: 24px; height: 24px; flex-shrink: 0; font-size: 11px; }
+.console .vram-fit { font-weight: 600; }
+.console .vram-fit.fits { color: var(--green) !important; }
+.console .vram-fit.tight { color: var(--amber) !important; }
+.console .vram-fit.exceeds { color: var(--session-error) !important; }
+.console .vram-fit-note { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.console .link-button {
+  padding: 0; border: 0; background: none; color: var(--session-accent) !important; font: inherit; text-decoration: underline;
+  text-underline-offset: 3px; cursor: pointer;
+}
+.console .presets-toggle { margin-top: 8px; font-size: 13px; }
+.console .detail-hero-actions { display: flex; gap: 6px; }
+
+/* Inference: preset changes */
+.console .preset-diff {
+  display: grid; gap: 10px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--session-accent); border-radius: 9px;
+  background: var(--line-soft);
+}
+.console .preset-diff > div:first-child { display: grid; gap: 2px; }
+.console .preset-diff > div:first-child span { color: var(--muted); font-size: 13px; }
+.console .preset-diff ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.console .preset-diff li { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; }
+.console .preset-diff li > span { min-width: 150px; color: var(--muted); }
+.console .preset-diff code { padding: 1px 6px; border-radius: 4px; background: var(--panel); font-size: 12px; overflow-wrap: anywhere; }
+.console .preset-diff-actions { display: flex; align-items: center; gap: 8px; }
+.console .preset-diff-actions > button:last-child {
+  margin-left: auto; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+
+/* Log viewer */
+.console .log-viewer { display: grid; gap: 8px; }
+.console .log-viewer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.console .log-viewer-search {
+  display: flex; flex: 1; min-width: 160px; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--muted);
+}
+.console .log-viewer-search:focus-within { outline: 2px solid var(--session-accent); outline-offset: 1px; }
+.console .log-viewer-search input {
+  flex: 1; min-width: 0; min-height: 32px; border: 0 !important; outline: 0; background: transparent !important; color: var(--text); font: inherit;
+  font-size: 13px !important;
+}
+.console .log-viewer-tools select {
+  min-height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); font: inherit;
+  font-size: 13px;
+}
+.console .log-viewer-tools button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.console .log-viewer-tools button[aria-pressed="true"] { border-color: var(--session-accent); color: var(--session-accent); }
+.console .log-viewer-live { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.console .log-viewer-lines { max-height: 360px; overflow: auto; }
+.console.session-console:not(.legacy-playground) .logs .log-line.error code { color: var(--session-error); }
+.console.session-console:not(.legacy-playground) .logs .log-line.warning code { color: var(--amber); }
+.console.session-console:not(.legacy-playground) .logs b.err { color: var(--session-error); }
+.console .log-viewer-count { margin: 0; color: var(--muted); font-size: 12px; }
+.console .service-log-modal .log-viewer-lines { max-height: 55vh; }
+
+/* Gateway snippets */
+.gateway-snippet-controls { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; margin: 10px 0 8px; }
+.gateway-snippet-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.console.session-console:not(.legacy-playground) .gateway-snippet-tabs button {
+  min-height: 32px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font: inherit;
+  font-size: 13px; cursor: pointer;
+}
+.console.session-console:not(.legacy-playground) .gateway-snippet-tabs button[aria-selected="true"] {
+  border-color: var(--session-accent); color: var(--text); background: var(--line-soft);
+}
+.gateway-snippet-controls label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+
+/* Playground: prompt library and context meter */
+.orbit-chat-prompt-library { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.orbit-chat-prompt-library label { position: relative; display: flex; flex: 1; min-width: 180px; align-items: center; }
+.orbit-chat-prompt-library select {
+  width: 100%; min-height: 34px; padding: 0 28px 0 10px; appearance: none; border: 1px solid var(--chat-line); border-radius: 7px;
+  background: var(--chat-bg); color: var(--chat-text); font-size: 13px;
+}
+.orbit-chat-prompt-library label svg { position: absolute; right: 10px; pointer-events: none; color: var(--chat-muted); }
+.orbit-chat .orbit-chat-prompt-library button { border: 1px solid var(--chat-line); font-size: 12.5px; }
+.orbit-chat-context {
+  display: inline-flex; align-items: center; gap: 7px; margin-right: auto; padding-right: 12px; color: var(--chat-muted); font-size: 12px;
+  white-space: nowrap;
+}
+.orbit-chat-context i { position: relative; width: 46px; height: 5px; overflow: hidden; border-radius: 3px; background: var(--chat-raised); }
+.orbit-chat-context b { position: absolute; inset: 0 auto 0 0; background: var(--chat-accent); }
+.orbit-chat-context.warning b { background: var(--session-warning, #996536); }
+.orbit-chat-context.critical b { background: var(--chat-error); }
+.orbit-chat-context-warning { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.orbit-chat .orbit-chat-context-warning button { padding: 3px 10px; border: 1px solid currentColor; font-size: 12.5px; }
+
+/* ── Legibility pass ──────────────────────────────────────────────────────────
+   Models, Inference and Services still inherit sizes and colours from the original dense
+   design. Nothing a person has to read is below 11px or under 4.5:1 in either theme. */
+.console.session-console:not(.legacy-playground) :is( .summary-metric > div > span, .detail-section-title > span, .generated-command > div > span,
+  .stack-card > div > span, .stack-health span, .modal-title > div > span, .server-live-stats span ) {
+  font-size: 11px; letter-spacing: 0.04em; color: var(--muted);
+}
+.console.session-console:not(.legacy-playground) :is(.detail-section-title > button, .generated-command > div > button) {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px;
+  color: var(--session-accent);
+}
+.console.session-console:not(.legacy-playground) :is(.detail-section-title > button, .generated-command > div > button):hover {
+  background: var(--line-soft);
+}
+.console.session-console:not(.legacy-playground) :is(.model-name-cell > div > span, .service-main span, .health-text.offline) { color: var(--muted); }
+.console.session-console:not(.legacy-playground) .model-badge { font-size: 11px; }
+.console.session-console:not(.legacy-playground) .health-text { font-size: 12px; }
+.console.session-console:not(.legacy-playground) .health-text.online { color: var(--session-positive); }
+.console.session-console:not(.legacy-playground) .command-inspector > div > span { font-size: 12px; color: var(--session-accent); }
+.console.session-console:not(.legacy-playground) .command-inspector code { font-size: 12px; color: var(--text); }
+.console.session-console:not(.legacy-playground) .toggle-grid b { color: var(--text); }
+.console.session-console:not(.legacy-playground) .logs b { font-size: 11px; color: var(--muted); }
+.console.session-console:not(.legacy-playground) .logs b.ok { color: var(--session-positive); }
+.console.session-console:not(.legacy-playground) .log-panel .open-playground {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line);
+  background: transparent; color: var(--session-accent); font-size: 13px; cursor: pointer;
+}
+.console.session-console:not(.legacy-playground) .log-panel .open-playground:hover { background: var(--line-soft); }
+.console.session-console:not(.legacy-playground) .icon-button:disabled { opacity: 0.45; cursor: default; }
+.console.session-console:not(.legacy-playground) .detail-hero-actions .icon-button { min-width: 32px; min-height: 32px; }
+
+.console.session-console:not(.legacy-playground) .stack-card h3 { font-size: 15px; font-weight: 600; }
+.console.session-console:not(.legacy-playground) .stack-card p { font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* Launch toggles: the switch needs its own column, and the checkbox must stay focusable. */
+.console.session-console:not(.legacy-playground) .toggle-grid label { position: relative; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; }
+.console.session-console:not(.legacy-playground) .toggle-grid input {
+  display: block; position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none;
+}
+.console.session-console:not(.legacy-playground) .toolbar-tabs button { flex: none; white-space: nowrap; }
+
+/* Start, stop and copy are the main actions here; give them a real target. */
+.console.session-console:not(.legacy-playground) .service-controls > button { display: inline-grid; place-items: center; width: 32px; height: 32px; }
+.console.session-console:not(.legacy-playground) .command-inspector > button {
+  display: inline-grid; place-items: center; min-width: 32px; min-height: 32px;
+}
+.console.session-console:not(.legacy-playground) .service-action-menu button { min-height: 36px; font-size: 13px; }
+
+/* Empty tables explain themselves and offer the next step. */
+.console.session-console:not(.legacy-playground) .table-empty {
+  display: grid; justify-items: center; gap: 14px; padding: 44px 24px; text-align: center;
+}
+.console.session-console:not(.legacy-playground) .table-empty p {
+  margin: 0; max-width: 46ch; color: var(--muted); font-size: 13px; line-height: 1.6;
+}
+.console.session-console:not(.legacy-playground) .favorite-toggle {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--muted); cursor: pointer;
+}
+.console.session-console:not(.legacy-playground) .favorite-toggle:hover,
+  .console.session-console:not(.legacy-playground) .favorite-toggle[aria-pressed="true"] {
+  color: var(--session-accent);
+}
+
+/* Settings: section links and a save bar that sits beside what it saves. */
+.session-console .settings-jump {
+  position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; margin: 0 0 20px; padding: 10px 0; overflow-x: auto; background: var(--bg);
+  border-bottom: 1px solid var(--line); scrollbar-width: none;
+}
+.session-console .settings-jump::-webkit-scrollbar { display: none; }
+.session-console .settings-jump button {
+  flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.session-console .settings-jump button:hover { color: var(--session-accent); border-color: var(--session-accent); }
+.session-console .settings-workspace :is(.settings-block, [id]) { scroll-margin-top: 64px; }
+.session-console .settings-save {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -8px 0 24px; padding: 14px 18px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+}
+.session-console .settings-save span { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.session-console .settings-save.dirty {
+  position: sticky; bottom: 12px; z-index: 5; border-color: var(--session-accent); background: var(--session-soft); box-shadow: 0 10px 30px #0002;
+}
+.session-console .settings-save.dirty span { color: var(--text); }
+.session-console .settings-save button { flex: none; }
+
+/* Phone header: the tools must fit beside the page title without scrolling the page sideways. */
+@media (max-width: 560px) {
+  .session-console .console-header { gap: 10px; padding-inline: 16px; }
+  .session-console .session-page-label { min-width: 0; }
+  .session-console .session-page-label h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-console .header-tools { flex: none; gap: 6px; }
+  /* The dot carries the state; the wording stays available to screen readers. */
+  .session-console button.connection-state > span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .session-console button.connection-state { padding: 12px 8px; }
+  .session-console .connection-state i { width: 8px; height: 8px; }
+  .session-console .settings-save { flex-direction: column; align-items: stretch; }
+  .console.session-console:not(.legacy-playground) .table-toolbar { padding-top: 12px; }
+}
+@media (max-width: 380px) {
+  .session-console .header-tools .notify-toggle { display: none; }
+}
+
+/* Phone: a service is a card with its controls in reach, not a table scrolled sideways. */
+@media (max-width: 700px) {
+  .console.session-console:not(.legacy-playground) .services-table-head { display: none; }
+  .console.session-console:not(.legacy-playground) .services-table-row {
+    min-width: 0; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main controls" "health health" "endpoint endpoint"; gap: 8px 12px;
+    padding: 14px;
+  }
+  .console.session-console:not(.legacy-playground) .services-table-row > .service-main { grid-area: main; min-width: 0; }
+  .console.session-console:not(.legacy-playground) .services-table-row > .service-controls { grid-area: controls; }
+  .console.session-console:not(.legacy-playground) .services-table-row > .health-text { grid-area: health; }
+  .console.session-console:not(.legacy-playground) .services-table-row > div:nth-child(3) { display: block; grid-area: endpoint; min-width: 0; }
+  .console.session-console:not(.legacy-playground) .services-table-panel .table-toolbar { flex-wrap: wrap; gap: 10px; }
+  .console.session-console:not(.legacy-playground) .services-table-panel .toolbar-tabs { flex-basis: 100%; }
+  .console.session-console:not(.legacy-playground) .services-table-panel .field-search { display: flex; flex: 1; min-width: 0; }
+  .console.session-console:not(.legacy-playground) .services-table-panel > .table-toolbar > .icon-button { display: inline-flex; }
+}

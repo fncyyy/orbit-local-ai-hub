@@ -1,0 +1,6 @@
+.desktop-release { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.desktop-release details { flex-basis: 100%; font-size: 14px; }
+.desktop-release summary { cursor: pointer; font-weight: 500; }
+.desktop-release details p { margin: 10px 0; }
+.desktop-release details button { margin: 3px 8px 3px 0; }
+.desktop-release [role="alert"] { color: var(--danger); }

@@ -1,0 +1,55 @@
+.model-import { display: grid; gap: 12px; color: var(--text); font-size: 13px; margin-bottom: 14px; }
+.model-import p, .model-browser p, .model-browser button, .scan-issues { overflow-wrap: anywhere; }
+.model-import .import-controls, .model-browser .folder-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.model-import .model-drop {
+  display: flex; flex: 1 1 240px; padding: 14px; gap: 10px; align-items: center; justify-content: center; cursor: pointer; border-radius: 8px;
+  border: 1px dashed var(--line); background: var(--panel); position: relative; color: var(--muted);
+}
+.model-import .model-drop input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.model-import .model-drop strong, .model-import .model-drop svg { color: var(--session-accent, var(--blue)); }
+.model-import .model-drop:is(:hover, :focus-within, .over) { outline: 2px solid var(--session-accent, var(--blue)); }
+.model-import select {
+  flex: 1 1 14rem; min-width: 0; padding: 9px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 7px;
+}
+.model-import progress { flex: 1; accent-color: var(--session-accent); }
+.model-browser.orbit-dialog { width: min(94vw, 560px); max-height: 92dvh; overflow-y: auto; }
+.model-browser form { display: flex; gap: 8px; margin: 14px 0; }
+.model-browser form input { flex: 1; min-width: 0; }
+.model-browser :is(form, .folder-shortcuts, .folder-children) button {
+  display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 10px; border-radius: 6px; color: var(--text);
+  border: 1px solid var(--line); font-size: 13px; text-align: left; min-width: 0;
+}
+.model-browser .folder-children { overflow-y: auto; max-height: 28dvh; margin-top: 12px; border-block: 1px solid var(--line); padding-block: 4px; }
+.model-browser .folder-children button { width: 100%; border-color: transparent; padding-block: 10px; }
+.model-browser .folder-children svg { flex: none; }
+.model-browser .folder-children p { margin: 8px; }
+.model-browser :is(form, .folder-shortcuts, .folder-children) button:enabled:hover { background: var(--bg); }
+.model-browser button:disabled { opacity: 0.6; cursor: default; }
+.model-import [role="alert"], .model-browser [role="alert"] { color: var(--session-error); }
+.scan-issues { margin: 12px 0; font-size: 13px; color: var(--muted); }
+.scan-issues summary { cursor: pointer; color: var(--text); }
+.scan-issues li { margin-top: 8px; }
+.model-detail .model-files { padding: 12px 18px; font-size: 13px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+.model-files summary { cursor: pointer; }
+.model-import .import-controls > span, .model-downloads summary { overflow-wrap: anywhere; min-width: 0; }
+.model-detail summary.model-files { cursor: pointer; border-top: 1px solid var(--line); }
+.model-detail div.model-files { display: grid; gap: 9px; }
+.model-detail .model-files .ui-button { width: 100%; justify-content: center; }
+.model-detail .detail-hero { grid-template-columns: 44px minmax(0, 1fr) auto; }
+.model-detail .detail-hero h3, .model-list-panel .model-name-cell strong { overflow-wrap: anywhere; }
+.model-detail .detail-hero p { max-width: 100%; }
+.model-browser .folder-shortcuts { max-height: 15dvh; overflow-y: auto; }
+.model-browser .folder-shortcuts button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.model-browser footer { position: sticky; bottom: -24px; background: var(--session-panel); padding-block: 10px 14px; }
+.model-list-panel .table-toolbar { flex-wrap: wrap; padding-block: 10px; }
+@media (max-width: 760px) {
+  .page-body:has(.model-import) .page-actions { flex-flow: row wrap; }
+  .console.session-console:not(.legacy-playground) .model-list-panel .model-table-head { display: none; }
+  .console.session-console:not(.legacy-playground) .model-list-panel .model-table-row {
+    min-width: 0; grid-template-columns: minmax(0, 1fr) auto; padding-block: 12px;
+  }
+  .model-list-panel .model-table-row > span:not(.row-actions) { display: none; }
+  .model-list-panel .table-toolbar select { flex: 1 1 128px; min-width: 0; }
+  .model-browser.orbit-dialog { padding: 16px; }
+  .model-browser footer { bottom: -16px; }
+}

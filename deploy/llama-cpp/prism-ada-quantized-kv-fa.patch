@@ -1,0 +1,15 @@
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index 629a2e8..a09cf90 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -495,7 +495,9 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+                 }
+             } else {
+                 if (cc >= GGML_CUDA_CC_ADA_LOVELACE) {
+-                    if (Q->ne[1] <= 2) {
++                    // 3-8 queries (the tail after a context checkpoint) crash the MMA kernel's quantized
++                    // K/V conversion path with an illegal memory access (hs 256, q8_0 K/V, sm_89)
++                    if (Q->ne[1] <= 2 || (Q->ne[1] <= 8 && Q->ne[3] == 1)) {
+                         return BEST_FATTN_KERNEL_VEC;
+                     }
+                 } else {

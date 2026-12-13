@@ -1,0 +1,65 @@
+.session-console .orbit-checks { color: var(--session-text); }
+.session-console .orbit-checks header { gap: 20px; }
+.session-console .orbit-checks header p { max-width: 77ch; line-height: 1.65; }
+.session-console .orbit-checks button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; }
+.session-console .orbit-checks button:disabled { cursor: not-allowed; opacity: 0.5; }
+.session-console .check-controls, .session-console .idle-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 14px; margin-top: 20px; }
+.session-console .orbit-checks label { display: grid; gap: 7px; min-width: 0; font-size: 12px; color: var(--session-muted); }
+.session-console .check-controls > label { flex: 1; min-width: 200px; max-width: 450px; }
+.session-console .orbit-checks :is(select, textarea) {
+  width: 100%; min-width: 0; padding: 10px 12px; color: var(--session-text); background: var(--session-panel); border: 1px solid var(--session-line);
+  border-radius: 7px; font: inherit;
+}
+.session-console .orbit-checks button { min-height: 39px; }
+.session-console .check-note, .session-console .check-empty, .session-console .check-untested {
+  color: var(--session-muted); font-size: 12px; line-height: 1.65; margin: 17px 0 0;
+}
+.session-console .check-report { border-top: 1px solid var(--session-line); margin-top: 23px; padding-top: 19px; }
+.session-console .check-report-summary { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.session-console .check-report-summary strong { display: block; font-size: 15px; font-weight: 550; }
+.session-console .check-report-summary span { display: block; margin-top: 5px; color: var(--session-muted); font-size: 11px; }
+.session-console .check-result-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); list-style: none; padding: 0; margin: 18px 0 0; gap: 0 30px;
+}
+.session-console .check-result-list li { padding: 14px 0; border-top: 1px solid var(--session-line); }
+.session-console .check-result-list li > span { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 550; }
+.session-console .check-pass { color: var(--session-positive); }
+.session-console .check-fail, .session-console .check-warning { color: var(--session-error); }
+.session-console .check-result-list p { font-size: 12px; line-height: 1.6; margin: 8px 0; }
+.session-console .check-result-list small { color: var(--session-muted); font-size: 11px; }
+.session-console .check-warning { font-size: 12px; line-height: 1.6; }
+.session-console .check-pack-actions { display: flex; gap: 13px; flex-wrap: wrap; margin-top: 13px; }
+.session-console .check-pack-actions button { border: 0; background: transparent; padding: 5px 0; color: var(--session-muted); font-size: 11px; }
+.session-console .check-pack-actions button:hover { color: var(--session-accent); }
+.session-console .check-editor { border-top: 1px solid var(--session-line); margin-top: 24px; padding-top: 20px; }
+.session-console .check-editor > div:first-child { display: flex; justify-content: space-between; align-items: center; }
+.session-console .check-editor h4 { margin: 0; font-size: 15px; font-weight: 550; }
+.session-console .check-editor p { font-size: 12px; line-height: 1.65; max-width: 80ch; color: var(--session-muted); }
+.session-console .check-editor textarea {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; line-height: 1.6; resize: vertical; tab-size: 2; min-height: 260px;
+}
+.session-console .check-editor-actions { display: flex; justify-content: end; gap: 12px; margin-top: 15px; }
+.session-console .check-history { margin-top: 16px; color: var(--session-muted); font-size: 12px; }
+.session-console .check-history summary { cursor: pointer; }
+.session-console .check-history button { display: flex; width: 100%; justify-content: start; margin-top: 8px; }
+.session-console .workload-status { border-block: 1px solid var(--session-line); padding: 17px 0; margin-top: 20px; }
+.session-console .workload-status strong { font-size: 14px; font-weight: 550; }
+.session-console .workload-status span { display: block; font-size: 11px; color: var(--session-muted); margin-top: 6px; }
+.session-console .workload-status p { font-size: 12px; color: var(--session-accent); }
+.session-console .idle-controls .idle-switch {
+  display: flex; align-items: center; flex: 1; min-width: 220px; margin-bottom: 10px; color: var(--session-text);
+}
+.session-console .idle-switch input { accent-color: var(--session-accent); width: 17px; height: 17px; margin: 0; }
+.check-dialog { color: var(--session-text); }
+.check-dialog, .check-confirmation { margin: auto; inset: 0; }
+.check-dialog code { overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .session-console .check-result-list { grid-template-columns: 1fr; }
+  .session-console .check-controls > label { min-width: 100%; max-width: none; }
+  .session-console .check-report-summary, .session-console .orbit-checks > header { flex-wrap: wrap; }
+  .session-console .idle-controls > label { min-width: 100%; }
+}
+.check-confirmation { max-width: 460px; padding: 26px; }
+.check-confirmation h2 { margin: 0 0 14px; }
+.check-confirmation > p { line-height: 1.7; }
+.check-confirmation footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }

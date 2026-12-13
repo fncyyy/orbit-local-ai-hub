@@ -1,0 +1,17 @@
+{
+  "name": "braces",
+  "version": "3.0.3-orbit.1",
+  "description": "Orbit depth-guarded fork of upstream braces 3.0.3",
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "lib",
+    "LICENSE",
+    "README.md"
+  ],
+  "dependencies": {
+    "fill-range": "^7.1.1"
+  }
+}

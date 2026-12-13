@@ -1,0 +1,8 @@
+dist
+node_modules
+.next
+mac-widget
+design-previews
+
+# Compact rules are handled by scripts/format-css.mjs.
+app/*.css

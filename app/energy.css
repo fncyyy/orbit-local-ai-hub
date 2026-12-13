@@ -1,0 +1,21 @@
+.session-console button.power-overview {
+  display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; text-align: left; gap: 7px 10px; width: 100%; margin: 24px 0;
+  padding: 16px 0; background: transparent; border: none; border-block: 1px solid var(--line); font-size: 13px;
+}
+.power-overview svg, .power-overview:hover strong { color: var(--session-accent,var(--blue)); }
+.power-overview small { grid-column: 2 / -1; color: var(--muted); font-size: 12px; }
+.energy-periods,.optimizer-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); gap: 18px; margin: 18px 0; }
+.energy-periods div,.optimizer-summary div { display: grid; gap: 6px; border-left: 2px solid var(--session-accent,var(--blue)); padding-left: 14px; }
+.energy-periods span,.energy-periods small,.optimizer-summary span,.optimizer-summary small { font-size: 12px; color: var(--muted); }
+.energy-periods strong,.optimizer-summary strong { font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 550; }
+#gpu-energy form,.optimizer-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+#gpu-energy label,.optimizer-form label { display: grid; gap: 6px; font-size: 12px; }
+#gpu-energy input {
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); max-width: 100%;
+}
+.optimizer-box { border-block: 1px solid var(--line); padding: 16px 0; margin: 20px 0; }
+.optimizer-box h3,.optimizer-result h4 { margin: 0 0 8px; font-size: 15px; }
+.optimizer-result { padding: 16px; margin: 16px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.tuning-panel .run-table-wrap { overflow: auto; }
+.tuning-panel td small { display: block; min-width: 170px; color: var(--muted); margin-top: 5px; }
+.tuning-panel .recommended-row { background: color-mix(in srgb,var(--session-accent,var(--blue)) 9%,transparent); }

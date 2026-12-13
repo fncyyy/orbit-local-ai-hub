@@ -1,0 +1,8 @@
+{
+  "name": "orbit-design-studies",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.config.mjs --host 127.0.0.1 --port 4178 --strictPort"
+  }
+}
