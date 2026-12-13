@@ -37,6 +37,7 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatBytes, orbitPost, orbitRequest, startPolling } from "./orbit-api";
 import { Evaluation } from "./evaluation";
+import { AddServiceDialog } from "./add-service";
 import { SettingsPage } from "./settings-page";
 import { SamplingControls } from "./sampling-controls";
 import { ModelImport } from "./model-import";
@@ -1649,10 +1650,11 @@ const toServiceItem = (service: RemoteService): ServiceItem => ({
 
 function Services({
   notify,
+  onNavigate,
   backendConnected,
   remoteServices,
   canEditServices,
-}: Pick<SharedProps, "notify" | "backendConnected" | "remoteServices" | "canEditServices">) {
+}: Pick<SharedProps, "notify" | "backendConnected" | "remoteServices" | "canEditServices" | "onNavigate">) {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = usePersistentState("services.filter", "All services");
@@ -1707,7 +1709,6 @@ function Services({
     }
   };
   useEscape(menuId !== null, () => setMenuId(null));
-  useEscape(adding, () => setAdding(false));
   useEscape(logView !== null, () => setLogView(null));
   useEffect(() => {
     if (menuId === null) return;
@@ -1744,18 +1745,13 @@ function Services({
       notify("Connect to the host before starting services", { tone: "error" });
     }
   };
-  const addService = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
-    try {
-      const created = await orbitPost<RemoteService>("/api/services", values);
-      setAdding(false);
-      setSelectedId(created.id);
-      await refreshServices();
-      notify(`${created.name} saved on the host; use Start when ready`);
-    } catch (error) {
-      failed(notify, error);
-    }
+  const serviceSaved = async (created: RemoteService) => {
+    setAdding(false);
+    setSelectedId(created.id);
+    setQuery("");
+    setFilter("All services");
+    await refreshServices();
+    notify(`${created.name} saved. Choose Start when ready.`);
   };
   const removeService = async (service: ServiceItem) => {
     if (
@@ -2055,70 +2051,7 @@ function Services({
           <Copy size={13} />
         </button>
       </section>
-      {adding && canEditServices && (
-        <div className="modal-backdrop" role="presentation" onClick={() => setAdding(false)}>
-          <form
-            className="form-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Add local service"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(event) => void addService(event)}
-          >
-            <div className="modal-title">
-              <div>
-                <span>NEW SERVICE</span>
-                <h3>Add a safely spawned local process</h3>
-              </div>
-              <button type="button" aria-label="Close" onClick={() => setAdding(false)}>
-                <X size={17} />
-              </button>
-            </div>
-            <label>
-              <span>Display name</span>
-              {/* eslint-disable-next-line jsx-a11y/no-autofocus -- a dialog moves focus to its first field */}
-              <input name="name" placeholder="My local service" required autoFocus />
-            </label>
-            <div className="two-col">
-              <label>
-                <span>Working directory</span>
-                <input name="cwd" placeholder="/home/your-user/my-service" />
-              </label>
-              <label>
-                <span>Port</span>
-                <input name="port" type="number" min="1" max="65535" placeholder="3000" />
-              </label>
-            </div>
-            <div className="two-col">
-              <label>
-                <span>Type</span>
-                <input name="type" placeholder="Web app" />
-              </label>
-              <label>
-                <span>Group</span>
-                <input name="group" placeholder="Custom" />
-              </label>
-            </div>
-            <label>
-              <span>Start command</span>
-              <input name="command" className="mono" placeholder="python3 server.py --port 3000" required />
-            </label>
-            <label>
-              <span>Health check URL</span>
-              <input name="healthUrl" placeholder="http://127.0.0.1:3000/health" />
-            </label>
-            <p className="form-help">
-              Commands are tokenized and spawned directly without a shell. Pipes, redirects, and shell expansion are not executed.
-            </p>
-            <div className="modal-actions">
-              <Btn onClick={() => setAdding(false)}>Cancel</Btn>
-              <Btn type="submit" primary>
-                <Save size={13} /> Save service
-              </Btn>
-            </div>
-          </form>
-        </div>
-      )}
+      {adding && canEditServices && <AddServiceDialog close={() => setAdding(false)} navigate={onNavigate} saved={serviceSaved} />}
       {logView && (
         <div className="modal-backdrop" role="presentation" onClick={() => setLogView(null)}>
           <div

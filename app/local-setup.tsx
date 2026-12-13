@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleCheck, Download, LoaderCircle, LockKeyhole, Palette, Orbit, RotateCcw } from "lucide-react";
-import { formatBytes, orbitPost, orbitRequest, startPolling } from "./orbit-api";
+import { formatBytes, orbitPost, orbitRequest, startPolling, type RemoteModel } from "./orbit-api";
 import { AppearanceDialog } from "./appearance";
 import { ComputerUsePicker, type ComputerUse } from "./computer-use";
 import { setupSteps } from "./setup-steps.mjs";
@@ -11,6 +11,7 @@ type Job = {
   id: string;
   modelId: string | null;
   modelName?: string;
+  modelUnavailable?: boolean;
   detail?: string;
   action: string;
   status: "running" | "cancelled" | "failed" | "ready";
@@ -24,6 +25,7 @@ type Setup = {
   eligible: boolean;
   installation: "custom" | "empty" | "incomplete" | "valid";
   issues: string[];
+  modelProblem?: { repairable: boolean; message: string } | null;
   version?: string;
   previousVersion?: string;
   backend?: string;
@@ -75,14 +77,14 @@ function useSetup() {
       ),
     [running],
   );
-  const send = async (action: string, modelId?: string, usage?: ComputerUse) => {
+  const send = async (action: string, modelId?: string, usage?: ComputerUse, libraryModel?: string) => {
     if (sending) return;
     setSending(true);
     setError("");
     try {
       if (action === "cancel") await orbitPost("/api/setup/cancel");
       else {
-        const job = await orbitPost<Job>("/api/setup", { action, modelId, usage });
+        const job = await orbitPost<Job>("/api/setup", { action, modelId, usage, libraryModel });
         revision.current++;
         setData((current) => (current ? { ...current, job } : current));
       }
@@ -93,6 +95,48 @@ function useSetup() {
     }
   };
   return { data, running, send, sending, error: error || syncError };
+}
+
+function LibraryChoice({ disabled, start, browse }: { disabled: boolean; start: (path: string) => void; browse: () => void }) {
+  const [models, setModels] = useState<RemoteModel[] | null>(null);
+  const [path, setPath] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void orbitRequest<{ models: RemoteModel[] }>("/api/models", { signal: controller.signal })
+      .then(({ models }) => setModels(models.filter((model) => model.launchable && !model.projector)))
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+  return (
+    <div className="setup-library">
+      {models?.length ? (
+        <>
+          <label>
+            <span>On this computer</span>
+            <select disabled={disabled} value={path} onChange={(event) => setPath(event.target.value)}>
+              <option value="">Choose a local model…</option>
+              {models.map((model) => (
+                <option key={model.path} value={model.path} title={model.path}>
+                  {model.filename} · {formatBytes(model.sizeBytes)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" disabled={!path || disabled} onClick={() => start(path)}>
+            Use local model
+          </button>
+        </>
+      ) : (
+        <p>{failed ? "Couldn’t read the library." : models ? "No local models available in your saved folders." : "Checking your model library…"}</p>
+      )}
+      <button type="button" disabled={disabled} onClick={browse}>
+        Open Models
+      </button>
+    </div>
+  );
 }
 
 function Progress({ job }: { job: Job }) {
@@ -258,10 +302,12 @@ export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detai
               <h1>{data.installed ? "Choose a model" : "Choose your first model"}</h1>
               {data.installation === "incomplete" ? (
                 <>
-                  <p>{data.issues.join(". ")}. Orbit can restore the missing files and check your model.</p>
-                  <button className="setup-submit" disabled={sending} onClick={() => void send("repair")}>
-                    Repair installation
-                  </button>
+                  <p role="alert">{data.issues.join(". ")}.</p>
+                  {data.modelProblem?.repairable !== false && (
+                    <button className="setup-submit" disabled={sending} onClick={() => void send("repair")}>
+                      Repair installation
+                    </button>
+                  )}
                 </>
               ) : (
                 <p>
@@ -270,8 +316,16 @@ export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detai
                     : "Orbit will download the AI engine and set it up for your computer. You can switch models later."}
                 </p>
               )}
+              {data.installed && (
+                <LibraryChoice
+                  key={data.modelProblem?.message ?? "available"}
+                  disabled={sending}
+                  start={(path) => void send("install", undefined, undefined, path)}
+                  browse={() => navigate("Models")}
+                />
+              )}
               <fieldset className="setup-choices">
-                <legend className="sr-only">Chat model</legend>
+                <legend className={data.installed ? "setup-catalog-title" : "sr-only"}>{data.installed ? "Starter models" : "Chat model"}</legend>
                 {[...data.models]
                   .sort((a, b) => Number(b.recommended) - Number(a.recommended))
                   .map((m) => (
@@ -292,7 +346,7 @@ export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detai
               {!data.installed && (
                 <ComputerUsePicker cores={data.system.physicalCores} value={usage ?? data.usage ?? "shared"} onChange={setUsage} disabled={sending} />
               )}
-              {failed && <JobError job={job} />}
+              {failed && !(job.modelUnavailable && job.action !== "install") && <JobError job={job} />}
               <button
                 className="setup-submit"
                 disabled={!selected || sending}
@@ -307,9 +361,9 @@ export function LocalSetup({ navigate, jobId }: { navigate: (page: string, detai
                       ? "Start chatting"
                       : "Download and start chatting"}
               </button>
-              {!data.installed && (
+              {(!data.installed || data.modelProblem) && (
                 <button className="setup-secondary" onClick={() => navigate("Settings", "import")}>
-                  Use an existing installation
+                  {data.installed ? "Search other folders and drives" : "Use an existing installation"}
                 </button>
               )}
               <div className="setup-private">
@@ -374,26 +428,39 @@ export function EngineSettings({ navigate }: { navigate: (page: string) => void 
         </>
       ) : (
         <>
+          {data.installation === "incomplete" && <p role="alert">{data.issues.join(". ")}.</p>}
+          {data.modelProblem && (
+            <LibraryChoice
+              disabled={busy}
+              start={(path) => {
+                setCheck("");
+                void send("install", undefined, undefined, path);
+              }}
+              browse={() => navigate("Models")}
+            />
+          )}
           <div className="evaluation-actions">
             <button className="console-primary" disabled={busy} onClick={() => navigate("Setup")}>
               {data.installed ? "Choose a model" : "Set up local AI"}
             </button>
             {data.installed && (
               <>
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setCheck("");
-                    void send("repair");
-                  }}
-                >
-                  Repair installation
-                </button>
+                {data.modelProblem?.repairable !== false && (
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      setCheck("");
+                      void send("repair");
+                    }}
+                  >
+                    Repair installation
+                  </button>
+                )}
                 <button disabled={busy} onClick={() => void checkUpdate()}>
                   {checking ? "Checking…" : "Check for updates"}
                 </button>
                 <button
-                  disabled={busy}
+                  disabled={busy || !!data.modelProblem}
                   onClick={() => {
                     setCheck("");
                     void send("update");
@@ -403,7 +470,7 @@ export function EngineSettings({ navigate }: { navigate: (page: string) => void 
                 </button>
                 {data.previousVersion && (
                   <button
-                    disabled={busy}
+                    disabled={busy || !!data.modelProblem}
                     onClick={() => {
                       setCheck("");
                       void send("rollback");
@@ -416,8 +483,9 @@ export function EngineSettings({ navigate }: { navigate: (page: string) => void 
               </>
             )}
           </div>
-          {data.installation === "incomplete" && <p role="alert">{data.issues.join(". ")}.</p>}
-          {data.job?.status === "failed" && !check ? (
+          {data.job?.modelUnavailable && data.job.action !== "install" && !check ? (
+            !data.modelProblem && <p role="status">Your model is available again. You can try again now.</p>
+          ) : data.job?.status === "failed" && !check ? (
             <JobError job={data.job} />
           ) : (
             <p role="status">{check || (data.job?.action !== "install" && data.job?.message)}</p>

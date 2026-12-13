@@ -267,3 +267,54 @@ test("setup keeps the CPU choice when switching models and remembers custom cont
   assert.equal(state.starts.at(-1).context, 4096);
   assert.equal(currentService().localEngine.cache, "q8_0");
 });
+
+test("an offline library drive is named without attempting to reinstall the engine or download the model", async (t) => {
+  const { setup, state, finish, currentService, directory } = await harness(t);
+  const localModelPath = join(directory, "custom.gguf");
+  await writeFile(localModelPath, "GGUF");
+  await setup.begin({ localModelPath });
+  assert.equal((await finish()).status, "ready");
+  const configPath = currentService().launcher.configPath;
+  const launch = JSON.parse(await readFile(configPath));
+  await mkdir(join(directory, "b100"));
+  await writeFile(launch.executable, "engine");
+  for (const root of ["/run/media/user", "/media/user", "/Volumes", "/mnt"]) {
+    const modelPath = join(root, "Orbit Offline Test Drive", "weights", "example.gguf");
+    await writeFile(configPath, JSON.stringify({ ...launch, modelPath }));
+    const status = await setup.status();
+    assert.equal(status.installation, "incomplete");
+    assert.equal(status.modelProblem.repairable, false);
+    assert.deepEqual(status.issues, [status.modelProblem.message]);
+    assert.match(status.modelProblem.message, /example\.gguf.*Orbit Offline Test Drive/);
+    assert.doesNotMatch(status.modelProblem.message, /download|\/media/i);
+  }
+  for (const action of ["repair", "update"]) {
+    await setup.begin({ action });
+    const job = await finish();
+    assert.equal(job.status, "failed");
+    assert.ok(job.modelUnavailable);
+    assert.match(job.message, /Offline Test Drive/);
+  }
+  assert.equal(state.downloadJobs.length, 0);
+  assert.equal(state.starts.length, 1);
+  assert.equal(state.running, currentService());
+  await writeFile(configPath, JSON.stringify(launch));
+  assert.equal((await setup.status()).installation, "valid");
+  await rm(localModelPath);
+  const missing = await setup.status();
+  assert.match(missing.modelProblem.message, /custom\.gguf.*saved folder/);
+  await writeFile(localModelPath, "GGUF");
+  assert.equal((await setup.status()).modelProblem, undefined);
+});
+
+test("repair still restores missing starter downloads", async (t) => {
+  const { setup, state, finish, currentService } = await harness(t);
+  await setup.begin(request);
+  assert.equal((await finish()).status, "ready");
+  await rm(currentService().localEngine.modelPath);
+  assert.equal((await setup.status()).modelProblem.repairable, true);
+  await setup.begin({ action: "repair" });
+  assert.equal((await finish()).status, "ready");
+  assert.equal(state.downloadJobs.length, 2);
+  assert.equal((await setup.status()).modelProblem, undefined);
+});

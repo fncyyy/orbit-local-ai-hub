@@ -1,7 +1,7 @@
 import { connectHost } from "./inference-endpoint.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, mkdir, realpath, rename, statfs, unlink } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { access, lstat, mkdir, realpath, rename, statfs, unlink } from "node:fs/promises";
 import { createServer } from "node:net";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -38,6 +38,35 @@ async function fileExists(file) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
+}
+
+// Only Orbit's own catalog downloads can be restored by Repair. A library
+// model may simply be on a volume that has not been mounted since login.
+async function checkModel(path, managed) {
+  const name = basename(path);
+  try {
+    const file = await fileExists(path);
+    if (file) {
+      await access(path, constants.R_OK);
+      return { file };
+    }
+  } catch {
+    return { problem: { repairable: false, message: `Orbit can’t read “${name}”. Check file permissions or choose another model` } };
+  }
+  if (managed) return { problem: { repairable: true, message: `“${name}” is missing. Repair can download it again` } };
+  const volume = path.match(/^\/(?:run\/media\/[^/]+|media\/[^/]+|Volumes|mnt)\/[^/]+(?=\/)/)?.[0];
+  if (volume && !(await realpath(volume).catch(() => null))) {
+    return {
+      problem: { repairable: false, message: `“${name}” is on “${basename(volume)}”. Open that drive in your file manager or choose another model` },
+    };
+  }
+  return { problem: { repairable: false, message: `“${name}” isn’t in its saved folder. Find it in Models or choose another model` } };
+}
+
+async function requireAvailableModel(path, managed) {
+  const { file, problem } = await checkModel(path, managed);
+  if (problem) throw httpError(409, problem.message + ".", { modelUnavailable: true });
+  return file;
 }
 
 async function downloadModel({ model, root, downloads, store, signal, progress }) {
@@ -150,7 +179,7 @@ export function createLocalSetup({
   const eligible = (service) =>
     service ? !!service.localEngine && !service.systemd?.unit && !service.launch?.command : !getConfig().inference?.chatUrl;
   async function installationIssues(service) {
-    if (!service?.localEngine || !eligible(service)) return [];
+    if (!service?.localEngine || !eligible(service)) return { issues: [] };
     const issues = [];
     const has = (path) => path && fileExists(path).catch(() => null);
     const launch = await launchState()
@@ -158,7 +187,12 @@ export function createLocalSetup({
       .catch(() => null);
     if (!launch || !Array.isArray(launch.args)) issues.push("Launch settings are missing");
     if (!(await has(launch?.executable))) issues.push("The engine file is missing");
-    if (!(await has(launch?.modelPath))) issues.push("The model file is missing");
+    const path = launch?.modelPath || service.localEngine.modelPath;
+    const catalog = starterModels().find((entry) => entry.id === service.localEngine.modelId);
+    const managed = catalog && path === join(library, catalog.filename);
+    const modelProblem = path ? (await checkModel(path, managed)).problem : null;
+    if (modelProblem) issues.push(modelProblem.message);
+    else if (!launch?.modelPath && launch) issues.push("The launch settings have no selected model");
     const base = `http://${connectHost(service.bindHost)}:${service.port}`;
     if (
       !service.port ||
@@ -168,13 +202,13 @@ export function createLocalSetup({
       !getConfig().inference?.chatUrl
     )
       issues.push("Local service settings are incomplete");
-    return issues;
+    return { issues, modelProblem };
   }
   const status = async () => {
     const system = await systemSample();
     const service = currentService();
     const engine = service?.localEngine;
-    const issues = await installationIssues(service);
+    const { issues, modelProblem } = await installationIssues(service);
     const models = await Promise.all(
       starterModels(system).map(async ({ id, name, description, sizeBytes, recommended, filename }) => ({
         id,
@@ -190,6 +224,7 @@ export function createLocalSetup({
       installed: !!engine,
       installation: !eligible(service) ? "custom" : !engine ? "empty" : issues.length ? "incomplete" : "valid",
       issues,
+      modelProblem,
       version: engine?.version,
       backend: engine?.backend,
       modelId: engine?.modelId,
@@ -245,6 +280,7 @@ export function createLocalSetup({
     const owned = new Set([...(prior?.catalogIds ?? []), prior?.modelId].filter(Boolean));
     const saved = catalog.find((entry) => owned.has(entry.id) && join(root, entry.filename) === path);
     const requested = action === "install" ? model : action === "repair" ? (path ? saved : model) : null;
+    if (!requested && path) await requireAvailableModel(path, !!saved);
     const pending = catalog.filter((entry) => entry === requested || (action === "install" && additionalModelIds.includes(entry.id)));
     let needed = 0;
     for (const entry of pending) {
@@ -276,8 +312,7 @@ export function createLocalSetup({
       }
     }
     if (!path) throw new Error("Choose a model to finish repairing this installation.");
-    const file = await fileExists(path);
-    if (!file) throw new Error("The model file is missing. Download it again to continue.");
+    const file = await requireAvailableModel(path, !!(requested || saved));
     const { metadata } = await readGgufMetadata(path);
     const support = await engineSupport(engine);
     signal.throwIfAborted();
@@ -435,7 +470,8 @@ export function createLocalSetup({
                 : error.message === "fetch failed"
                   ? "Couldn’t reach the download server. Check your connection and try again."
                   : error.message;
-            if (!signal.aborted && (/command failed|ENOENT|EACCES|\n|\/.*\//i.test(job.message) || job.message.length > 200)) {
+            if (!signal.aborted && error.modelUnavailable) job.modelUnavailable = true;
+            else if (!signal.aborted && (/command failed|ENOENT|EACCES|\n|\/.*\//i.test(job.message) || job.message.length > 200)) {
               job.detail = job.message.slice(0, 4000);
               job.message =
                 job.phase === "model"

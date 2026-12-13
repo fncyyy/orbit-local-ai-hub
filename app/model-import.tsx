@@ -27,12 +27,12 @@ export function FolderPicker({ disabled, onSelect }: PickerProps) {
         <FolderOpen size={15} />
         Browse host folders
       </button>
-      {open && <Browser close={() => setOpen(false)} onSelect={onSelect} />}
+      {open && <FolderBrowser close={() => setOpen(false)} onSelect={onSelect} />}
     </>
   );
 }
 
-function Browser({ close, onSelect }: PickerProps & { close: () => void }) {
+export function FolderBrowser({ close, onSelect, project = false }: PickerProps & { close: () => void; project?: boolean }) {
   const [folder, setFolder] = useState<Location | null>(null);
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
@@ -51,9 +51,13 @@ function Browser({ close, onSelect }: PickerProps & { close: () => void }) {
     return () => clearTimeout(initial);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Modal close={close} className="orbit-dialog model-browser" aria-label="Choose model folder">
+    <Modal close={close} className="orbit-dialog model-browser" aria-label={project ? "Choose project folder" : "Choose model folder"}>
       <h2>Choose a folder on the host</h2>
-      <p>Orbit scans this folder and its subfolders for GGUF files. The files stay in place.</p>
+      <p>
+        {project
+          ? "Choose a project you trust. Orbit runs the service from this folder."
+          : "Orbit scans this folder and its subfolders for GGUF files. The files stay in place."}
+      </p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -102,7 +106,8 @@ function Browser({ close, onSelect }: PickerProps & { close: () => void }) {
             {folder.more && <p>Showing the first 500 folders. Enter a path above to open another.</p>}
           </div>
           <p>
-            <strong>{folder.path}</strong> · {folder.models} GGUF files here
+            <strong>{folder.path}</strong>
+            {!project && ` · ${folder.models} GGUF files here`}
             {folder.freeBytes !== null && " · " + formatBytes(folder.freeBytes) + " free"}
             {!folder.writable && " · Read only"}
           </p>

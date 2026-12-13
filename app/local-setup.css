@@ -92,3 +92,16 @@
   .setup-choices strong { padding-right: 55px; }
   .setup-filesize { position: absolute; right: 12px; top: 14px; font-size: 12px; }
 }
+
+.setup-library { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-block: 18px; min-width: 0; }
+.setup-library label { flex: 1 1 240px; min-width: 0; display: grid; gap: 6px; font-size: 14px; color: var(--session-muted); }
+.setup-library select, .setup-library button {
+  min-width: 0; max-width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--session-line); font: inherit; font-size: 14px;
+  color: var(--session-text); background: var(--session-bg); text-overflow: ellipsis;
+}
+.setup-library button:disabled { opacity: .5; cursor: default; }
+.setup-library button:enabled:hover { border-color: var(--session-accent); }
+.setup-content section, #engine { overflow-wrap: anywhere; min-width: 0; }
+.setup-catalog-title { margin-bottom: 10px; font-size: 14px; color: var(--quiet); }
+.setup-library label { grid-template-columns: minmax(0, 1fr); }
+.setup-library p { flex: 1 1 230px; }

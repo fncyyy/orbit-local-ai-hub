@@ -1,0 +1,17 @@
+.orbit-dialog.add-service { width: min(94vw, 510px); max-height: 92dvh; overflow-y: auto; }
+.add-service > header, .add-service .service-folder { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.add-service > header button {
+  cursor: pointer; display: grid; place-items: center; color: var(--session-muted); border: none; background: none; padding: 5px;
+}
+.add-service .service-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr); gap: 12px; }
+.add-service .service-folder { align-items: end; }
+.add-service .service-folder label { flex: 1; }
+.add-service .service-folder button {
+  display: flex; gap: 6px; align-items: center; border: 1px solid var(--session-line); border-radius: 7px; color: var(--session-text);
+  background: none; font-size: 14px; cursor: pointer; min-height: 38px; padding: 0 12px;
+}
+.add-service :is(label,input,select) { min-width: 0; }
+.add-service details { margin-top: 20px; font-size: 14px; }
+.add-service summary { cursor: pointer; }
+.add-service footer { flex-wrap: wrap; }
+.add-service [role="alert"] { color: var(--session-error); overflow-wrap: anywhere; }

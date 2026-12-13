@@ -1,0 +1,41 @@
+export const servicePresets = {
+  local: {
+    name: "Local AI · llama.cpp",
+    description: "Use a model on this computer or connect to a running llama.cpp server. Orbit can choose settings for your hardware.",
+  },
+  ollama: {
+    name: "Ollama",
+    description: "Start an existing Ollama installation on its default port. Quit the Ollama app first if it’s already running.",
+    type: "Inference",
+    group: "Local AI",
+    port: 11434,
+    command: () => "ollama serve",
+  },
+  fastapi: {
+    name: "FastAPI",
+    description: "Choose the folder containing main.py. This preset expects an app named app and Uvicorn installed for Python 3.",
+    type: "API",
+    group: "Development",
+    port: 8000,
+    project: true,
+    command: (port) => `python3 -m uvicorn main:app --host 127.0.0.1 --port ${port}`,
+  },
+  vite: {
+    name: "Vite",
+    description: "Choose a project with Vite installed in node_modules. Only run projects you trust.",
+    type: "Web app",
+    group: "Development",
+    port: 5173,
+    project: true,
+    command: (port) => `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${port} --strictPort`,
+  },
+  custom: {
+    name: "Custom command",
+    description: "Enter the program and arguments. Orbit runs them directly, without shell expansion or pipes.",
+    type: "Custom",
+    group: "Custom",
+    port: "",
+    project: true,
+    command: () => "",
+  },
+};
