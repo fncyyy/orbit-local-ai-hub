@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { access, realpath } from "node:fs/promises";
-import { localRequest, validateModelDirectories } from "./model-folders.mjs";
+import { folderRoots, localRequest, mountRoots, validateModelDirectories } from "./model-folders.mjs";
 import { scanModelFolders, validateModelSelection } from "./model-library.mjs";
 import { httpError } from "./http-error.mjs";
 
@@ -23,7 +23,17 @@ const localOnly = (request) => {
   if (!localRequest(request)) throw httpError(403, "Open Orbit directly on the host computer to discover local installations.");
 };
 
-export function createDiscovery({ run, getConfig, persistConfig, getOwnedPids, busy, begin, home = homedir(), fetchImpl = fetch }) {
+export function createDiscovery({
+  run,
+  getConfig,
+  persistConfig,
+  getOwnedPids,
+  busy,
+  begin,
+  home = homedir(),
+  mounts = mountRoots,
+  fetchImpl = fetch,
+}) {
   async function running() {
     const listing = await run("/bin/ps", ["-axww", "-o", "uid=,pid=,comm="]);
     const pids = serverProcesses(listing.stdout, process.getuid(), getOwnedPids());
@@ -41,10 +51,17 @@ export function createDiscovery({ run, getConfig, persistConfig, getOwnedPids, b
           const props = await response.json();
           if (!props.model_path && !props.model_alias) return null;
           const name = basename(props.model_path || props.model_alias);
-          const modelPath =
+          let modelPath =
             props.model_path && isAbsolute(props.model_path) && stdout.includes(props.model_path) && /\.gguf$/i.test(props.model_path)
               ? await realpath(props.model_path).catch(() => null)
               : null;
+          if (modelPath) {
+            try {
+              await validateModelSelection(modelPath);
+            } catch {
+              modelPath = null; // Monitoring remains available without a usable local model.
+            }
+          }
           return { id: key(pid, port, name, modelPath), name, port, modelPath, watched: getConfig().services.some((s) => s.port === port) };
         } catch {
           return null;
@@ -55,24 +72,20 @@ export function createDiscovery({ run, getConfig, persistConfig, getOwnedPids, b
   }
   async function list(request) {
     localOnly(request);
-    const servers = await running();
-    const known = ["models", "Models", "llama.cpp/models", ".cache/llama.cpp", ".lmstudio/models", ".cache/lm-studio/models"].map((p) =>
-      join(home, p),
-    );
-    const roots = [];
-    for (const dir of known) {
-      try {
-        const [root] = await validateModelDirectories([dir], { configured: getConfig().modelDirectories, request });
-        if (!roots.includes(root)) roots.push(root);
-      } catch {
-        /* absent library */
-      }
+    const configured = getConfig().modelDirectories ?? [];
+    const userHome = await realpath(home);
+    const roots = await folderRoots({ request, configured }, { home: userHome, mounts });
+    const nearby = roots.filter((root) => [userHome, ...mounts].includes(root));
+    const libraries = new Set(roots.filter((root) => !nearby.includes(root)));
+    for (const suffix of ["models", "Models", "llama.cpp/models"]) {
+      const path = join(userHome, suffix);
+      if ((await realpath(path).catch(() => null)) === path) libraries.add(path);
     }
-    const scanned = await scanModelFolders(roots);
+    const [servers, scanned] = await Promise.all([running(), scanModelFolders([...libraries], { nearby })]);
     const models = scanned.models
       .filter((m) => m.launchable && !servers.some((s) => s.modelPath === m.path))
       .slice(0, 100)
-      .map((m) => ({ name: m.filename, id: key(m.path, m.sizeBytes), modelPath: m.path }));
+      .map((m) => ({ name: m.filename, id: key(m.path, m.sizeBytes), modelPath: m.path, sizeBytes: m.sizeBytes }));
     const binaries = [];
     for (const path of [
       "/opt/homebrew/bin/llama-server",
@@ -120,10 +133,11 @@ export function createDiscovery({ run, getConfig, persistConfig, getOwnedPids, b
       (config.inference?.chatUrl && !config.services.some((s) => s.localEngine))
     )
       throw httpError(409, "Orbit will preserve your existing external engine. Use monitor mode instead.");
-    const modelDirectories = await validateModelDirectories([...new Set([...config.modelDirectories, dirname(match.modelPath)])], {
-      request,
-      configured: config.modelDirectories,
-    });
+    const modelDirectories = await validateModelDirectories(
+      [...new Set([...config.modelDirectories, dirname(match.modelPath)])],
+      { request, configured: config.modelDirectories },
+      { home, mounts },
+    );
     await validateModelSelection(match.modelPath);
     if (busy()) throw httpError(409, "Wait for active model work.");
     await persistConfig({ ...config, modelDirectories });

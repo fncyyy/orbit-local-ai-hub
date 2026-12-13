@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { access, mkdir, readdir, realpath, stat, statfs } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { httpError } from "./http-error.mjs";
 import { requireString } from "./http-utils.mjs";
@@ -20,14 +20,18 @@ export function localRequest(request) {
   );
 }
 
-async function folderRoots({ request, configured = [] }) {
+export const mountRoots =
+  process.platform === "darwin" ? ["/Volumes", "/mnt", "/media"] : ["/mnt", "/media", join("/run/media", userInfo().username)];
+const hiddenLibraries = [".cache/llama.cpp", ".lmstudio/models", ".cache/lm-studio/models", ".unsloth/studio/exports"];
+
+export async function folderRoots({ request, configured = [] }, { home = homedir(), mounts = mountRoots } = {}) {
   // A remote dashboard can only browse within already configured locations.
   const allowed = [...configured];
   if (localRequest(request)) {
-    allowed.unshift(homedir(), "/Volumes", "/mnt", "/media");
+    allowed.unshift(home, ...mounts);
     // Match the local discovery locations without exposing other hidden folders.
-    for (const suffix of [".cache/llama.cpp", ".lmstudio/models", ".cache/lm-studio/models"]) {
-      const library = join(homedir(), suffix);
+    for (const suffix of hiddenLibraries) {
+      const library = join(home, suffix);
       if ((await realpath(library).catch(() => null)) === library) allowed.push(library);
     }
   }
@@ -35,6 +39,7 @@ async function folderRoots({ request, configured = [] }) {
     allowed.map(async (path) => {
       try {
         const resolved = await realpath(path);
+        if (mounts.includes(path) && resolved !== path && !configured.includes(path)) return null;
         return resolved !== "/" && (await stat(resolved)).isDirectory() ? resolved : null;
       } catch {
         return null;
@@ -53,7 +58,7 @@ function inside(path, roots) {
 }
 
 function canSelect(path, configured) {
-  return configured.includes(path) || ![homedir(), "/Volumes", "/mnt", "/media"].includes(path);
+  return configured.includes(path) || ![homedir(), ...mountRoots].includes(path);
 }
 
 async function readableFolder(path, roots) {
@@ -70,9 +75,9 @@ async function readableFolder(path, roots) {
   return target;
 }
 
-export async function validateModelDirectories(directories, { request, configured = [] } = {}) {
+export async function validateModelDirectories(directories, { request, configured = [] } = {}, locations) {
   if (!Array.isArray(directories) || directories.length > 30) throw httpError(400, "Choose up to 30 model folders.");
-  const roots = await folderRoots({ request, configured });
+  const roots = await folderRoots({ request, configured }, locations);
   const result = new Set();
   for (const value of directories) {
     const path = requireString(value, "Model directory", 4000);

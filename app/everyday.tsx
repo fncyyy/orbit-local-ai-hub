@@ -320,7 +320,7 @@ export function SimpleLaunch({
   );
 }
 
-type Found = { id: string; name: string; port?: number; modelPath?: string; watched?: boolean };
+type Found = { id: string; name: string; port?: number; modelPath?: string; watched?: boolean; sizeBytes?: number };
 type Discoveries = { models: Found[]; servers: Found[]; binaries: string[] };
 export function ExistingInstall({ navigate }: { navigate: Navigate }) {
   const [found, setFound] = useState<Discoveries | null>(null);
@@ -337,7 +337,7 @@ export function ExistingInstall({ navigate }: { navigate: Navigate }) {
       <header>
         <div>
           <h3>Use an existing installation</h3>
-          <p>Look for your running llama.cpp servers and models in common folders on this computer.</p>
+          <p>Find running llama.cpp servers and GGUF language models in your libraries, home folders and connected drives.</p>
         </div>
         <button disabled={busy} onClick={search}>
           <Search size={16} />
@@ -346,26 +346,30 @@ export function ExistingInstall({ navigate }: { navigate: Navigate }) {
       </header>
       {found && (
         <>
-          {found.binaries.length > 0 && (
-            <p>
-              Found {found.binaries.length} existing llama.cpp installation{found.binaries.length === 1 ? "" : "s"}.
-            </p>
-          )}
+          <p>
+            {found.models.length} local model{found.models.length === 1 ? "" : "s"} · {found.servers.length} running server
+            {found.servers.length === 1 ? "" : "s"} · {found.binaries.length} llama.cpp executable{found.binaries.length === 1 ? "" : "s"}
+          </p>
           {found.models.length + found.servers.length === 0 ? (
             <p>
-              No available models found. Start your existing server or <button onClick={() => navigate("Models")}>import a model</button>.
+              No language models found. <button onClick={() => navigate("Models")}>Add a folder or import a model</button>
             </p>
           ) : (
             <>
               <p>
-                Monitoring leaves the server in your control. If you choose Orbit, it starts its own engine using the same model file. Stop the other
-                server yourself if you need to free memory.
+                Orbit uses your existing files in place.{" "}
+                {found.servers.length > 0 &&
+                  "Monitor a running server to leave it in your control. Managing it starts a separate engine and may use more memory."}
               </p>
               {[...found.servers, ...found.models].map((item) => (
                 <div key={item.id} className="found-server">
                   <div>
                     <strong>{item.name}</strong>
-                    <small>{item.port ? `Running on this computer · Port ${item.port}` : item.modelPath?.split("/").slice(0, -1).join("/")}</small>
+                    <small>
+                      {item.port
+                        ? `Running on this computer · Port ${item.port}`
+                        : `${formatBytes(item.sizeBytes ?? 0)} · ${item.modelPath?.split("/").slice(0, -1).join("/")}`}
+                    </small>
                   </div>
                   <div className="evaluation-actions">
                     {item.port && (

@@ -12,7 +12,7 @@ import { createDiscovery, serverProcesses } from "../agent/discovery.mjs";
 import { createMigration, readManifest } from "../agent/migration.mjs";
 import { freeLocalPort } from "../agent/local-setup.mjs";
 import { starterModels } from "../agent/starter-models.mjs";
-import { gguf } from "./gguf-fixture.mjs";
+import { modelGguf } from "./gguf-fixture.mjs";
 
 const local = { socket: { remoteAddress: "127.0.0.1" }, headers: { host: "localhost" } };
 const starter = starterModels()[0];
@@ -122,7 +122,7 @@ test("a real restore POST can hand off to setup under the maintenance gate, rela
   const folder = `${process.platform}-${process.arch}-b777-abc123`;
   await mkdir(join(directory, folder), { recursive: true });
   await mkdir(library);
-  const model = gguf();
+  const model = modelGguf();
   await writeFile(join(library, "test.gguf"), model);
   await writeFile(join(directory, "managed-engine.json"), JSON.stringify({ currentVersion: "b777", builds: { b777: { folder, backend: "CPU" } } }));
   await writeFile(

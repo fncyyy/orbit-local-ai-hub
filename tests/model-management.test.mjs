@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { browseModelFolders, localRequest, validateModelDirectories } from "../agent/model-folders.mjs";
 import { scanModelFolders, validateModelSelection } from "../agent/model-library.mjs";
 import { importModel } from "../agent/model-import.mjs";
-import { gguf, llamaEntries } from "./gguf-fixture.mjs";
+import { gguf, modelGguf, llamaEntries } from "./gguf-fixture.mjs";
 
 async function setup(t) {
   const parent = await realpath(await mkdtemp(join(tmpdir(), "orbit-library-")));
@@ -23,7 +23,7 @@ test("remote browsing is limited to configured locations and omits private files
   await mkdir(join(root, ".hidden"));
   await symlink(parent, join(root, "escape"));
   await writeFile(join(root, "paper.txt"), "text");
-  await writeFile(join(root, "model.gguf"), gguf());
+  await writeFile(join(root, "model.gguf"), modelGguf());
   const child = await browseModelFolders({ ...context, path: root, create: "Local Models" });
   assert.equal(child.parent, root);
   assert.equal(child.writable, true);
@@ -50,7 +50,7 @@ test("local browser detection distinguishes loopback from proxied traffic", () =
 test("streamed imports preserve originals, clean up rejected files and reject invalid destinations", async (t) => {
   const context = await setup(t);
   const { root } = context;
-  const bytes = gguf();
+  const bytes = modelGguf();
   const upload = (data, extra = {}, headers = {}) => {
     const stream = Readable.from([data.subarray(0, 40), data.subarray(40)]);
     stream.headers = { "content-type": "application/octet-stream", "content-length": String(data.length), ...headers };
@@ -58,24 +58,25 @@ test("streamed imports preserve originals, clean up rejected files and reject in
   };
   const saved = await upload(bytes);
   assert.equal(saved.sizeBytes, bytes.length);
-  await assert.rejects(upload(gguf([])), { status: 409 });
+  await assert.rejects(upload(modelGguf([])), { status: 409 });
   await assert.rejects(upload(bytes, { filename: "../bad.gguf" }), { status: 400 });
   await assert.rejects(upload(bytes, { root: context.parent }), { status: 400 });
   await assert.rejects(upload(bytes, {}, { "content-type": "text/plain" }), { status: 415 });
   await assert.rejects(upload(bytes, {}, { "content-length": String(bytes.length + 1) }), { status: 400 });
   await assert.rejects(upload(Buffer.alloc(100), { filename: "empty.gguf" }), { status: 400 });
+  await assert.rejects(upload(gguf(), { filename: "vocabulary.gguf" }), /no model weights/);
   assert.deepEqual(await readFile(saved.path), bytes);
   assert.deepEqual(await readdir(root), ["My model.gguf"]);
 });
 test("complete split sets launch from part one only and report missing or substituted parts", async (t) => {
   const { root } = await setup(t);
-  const data = gguf([...llamaEntries(), ["split.count", 2, 2]]);
+  const data = modelGguf([...llamaEntries(), ["split.count", 2, 2]]);
   const first = join(root, "example-00001-of-00002.gguf");
   const second = join(root, "example-00002-of-00002.gguf");
   await writeFile(first, data);
   await writeFile(second, data);
   const projector = join(root, "mmproj-example.gguf");
-  await writeFile(projector, gguf());
+  await writeFile(projector, modelGguf());
   const { models, issues } = await scanModelFolders([root, root]);
   assert.equal(models.length, 2);
   assert.equal(issues.length, 0);
@@ -100,7 +101,7 @@ test("complete split sets launch from part one only and report missing or substi
 test("missing roots, invalid headers and renamed split files remain visible for repair", async (t) => {
   const { root } = await setup(t);
   await writeFile(join(root, "corrupt.gguf"), "broken");
-  await writeFile(join(root, "renamed.gguf"), gguf([...llamaEntries(), ["split.count", 2, 2]]));
+  await writeFile(join(root, "renamed.gguf"), modelGguf([...llamaEntries(), ["split.count", 2, 2]]));
   const result = await scanModelFolders([root, join(root, "missing")]);
   assert.equal(result.issues.length, 3);
   assert.equal(result.models.length, 2);

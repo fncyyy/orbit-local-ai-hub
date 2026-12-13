@@ -1,4 +1,4 @@
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, opendir, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { applyGgufMetadata, readGgufMetadata } from "./gguf-metadata.mjs";
 import { httpError } from "./http-error.mjs";
@@ -12,6 +12,8 @@ async function inspectFile(path) {
   const info = await lstat(path);
   if (!info.isFile()) throw new Error("Expected a regular GGUF file");
   const filename = basename(path);
+  const result = await readGgufMetadata(path, { verifyWeights: true });
+  if (result.noWeights) throw httpError(400, result.reason, { noWeights: true });
   const stem = filename.replace(/(?:-\d{5}-of-\d{5})?\.gguf$/i, "");
   const quantization = stem.match(/(?:^|[-_.])(I?Q\d(?:_[A-Z0-9]+)*)$/i)?.[1]?.toUpperCase() ?? "Unknown";
   const parameters = stem.match(/(?:^|[-_.])(\d+(?:\.\d+)?B)(?:[-_.]|$)/i)?.[1]?.toUpperCase() ?? "Unknown";
@@ -32,16 +34,29 @@ async function inspectFile(path) {
       vision: /llava|vision|vl[-_.]|mmproj/i.test(stem),
       modifiedAt: info.mtime.toISOString(),
     },
-    await readGgufMetadata(path),
+    result,
   );
   model.projector = !!model.projector || /(?:^|[-_.])(mmproj|projector)(?:$|[-_.])/i.test(stem);
-  if (model.metadataReason && !/limit exceeded|exceeds limit/i.test(model.metadataReason)) model.issue = model.metadataReason;
+  if (model.metadataReason) model.issue = model.metadataReason;
+  if (model.metadata?.type === "adapter" || model.architecture === "controlvector") model.issue = "Select a main model instead of an adapter.";
   if (model.metadata?.splitCount > 1 && !splitName.test(filename)) model.issue = "Restore the numbered filenames of this split model.";
-  if (!model.issue && /(?:^|[-_.])fastmtp(?:$|[-_.])/i.test(stem)) model.issue = draftIssue;
+  if (!model.issue && (model.architecture === "dflash" || /(?:^|[-_.])fastmtp(?:$|[-_.])/i.test(stem))) model.issue = draftIssue;
   return model;
 }
 
 function assemble(files) {
+  const model = assembleParts(files);
+  if (!model.issue && !model.projector) {
+    if (!model.architecture || !model.metadata?.blockCount || (model.metadata.type && model.metadata.type !== "model")) {
+      model.issue = "This GGUF does not describe a language model.";
+    } else if (!files.some((part) => part.metadata?.weights?.embeddings) || !files.some((part) => part.metadata?.weights?.firstBlock)) {
+      model.issue = draftIssue;
+    }
+  }
+  return model;
+}
+
+function assembleParts(files) {
   const first = files[0];
   const split = first.filename.match(splitName);
   if (!split) return first;
@@ -80,7 +95,44 @@ export async function validateModelSelection(path, label = "Model") {
     throw httpError(400, model.issue);
 }
 
-export async function scanModelFolders(directories) {
+// Search broadly only on explicit local discovery. Visit shallow folders on
+// each volume first, without indexing an entire home or drive as a library.
+async function searchNearby(root, seen) {
+  const queue = [root];
+  const skip = new Set([
+    "Library",
+    "node_modules",
+    "vendor",
+    "target",
+    "build",
+    "dist",
+    "venv",
+    "System",
+    "Applications",
+    "Windows",
+    "Program Files",
+    "Program Files (x86)",
+  ]);
+  let remaining = 40000;
+  for (let depth = 0; depth <= 4 && queue.length; depth++) {
+    const level = queue.splice(0);
+    for (const directory of level) {
+      try {
+        for await (const entry of await opendir(directory)) {
+          if (--remaining < 0 || seen.size >= maxFiles) return;
+          if (entry.name.startsWith(".")) continue;
+          if (entry.isDirectory() && depth < 4 && queue.length < 256 && !skip.has(entry.name)) queue.push(join(directory, entry.name));
+          // Adding an entire home or mount root as a model folder is forbidden.
+          if (depth && entry.isFile() && /\.gguf$/i.test(entry.name)) seen.add(join(directory, entry.name));
+        }
+      } catch {
+        // Protected directories and drives disconnected mid-search are optional.
+      }
+    }
+  }
+}
+
+export async function scanModelFolders(directories, { nearby = [] } = {}) {
   const roots = directories.map((path) => resolve(path));
   const issues = [];
   const seen = new Set();
@@ -105,6 +157,7 @@ export async function scanModelFolders(directories) {
     }
   }
   for (const root of roots) await walk(root, 0);
+  await Promise.all(nearby.map((root) => searchNearby(root, seen)));
   // GGUF parsing allocates read buffers. Bound simultaneous reads for large libraries.
   const paths = [...seen];
   for (let start = 0; start < paths.length; start += 8) {
@@ -113,7 +166,7 @@ export async function scanModelFolders(directories) {
         try {
           files.push(await inspectFile(path));
         } catch (error) {
-          issue(path, error.message);
+          if (!error.noWeights) issue(path, error.message);
         }
       }),
     );

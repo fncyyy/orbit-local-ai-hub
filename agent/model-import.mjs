@@ -30,6 +30,8 @@ export async function importModel(request, { root, filename, configured }) {
     await file.sync();
     const { metadata, reason } = await readGgufMetadata(partial);
     if (!metadata) throw httpError(400, `Could not read the GGUF header. ${reason}`);
+    if (!metadata.tensorCount && !(metadata.splitCount > 1 && /-00001-of-\d{5}\.gguf$/i.test(filename)))
+      throw httpError(400, "This GGUF contains no model weights.");
     await link(partial, destination);
     return { path: destination, sizeBytes: size };
   } catch (error) {

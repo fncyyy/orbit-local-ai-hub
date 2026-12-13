@@ -21,3 +21,12 @@ export function llamaEntries() {
     ["llama.attention.head_count_kv", 4, 8], ["tokenizer.chat_template", 8, "{{ messages }}"],
   ];
 }
+
+// Tiny F32 tensors for tests that exercise weight validation, not just metadata.
+export function modelGguf(entries = llamaEntries(), names = ["token_embd.weight", "blk.0.attn_norm.weight"]) {
+  const directory = Buffer.concat([
+    gguf(entries, { tensorCount: names.length }),
+    ...names.map((name, i) => Buffer.concat([string(name), u32(1), u64(8), u32(0), u64(32 * i)])),
+  ]);
+  return Buffer.concat([directory, Buffer.alloc((32 - directory.length % 32) % 32 + names.length * 32)]);
+}

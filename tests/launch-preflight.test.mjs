@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { inspectLaunchFlags, launchPreflight } from "../agent/launch-preflight.mjs";
 import { mkdtemp, writeFile, truncate, rm } from "node:fs/promises";
-import { gguf, llamaEntries } from "./gguf-fixture.mjs";
+import { modelGguf, llamaEntries } from "./gguf-fixture.mjs";
 
 const help = `  -m,    --model FNAME    model file
   -fa, --flash-attn [on|off|auto]    flash attention
@@ -23,7 +23,7 @@ test("memory and trained-context warnings are advisory, using real launch argv",
   const dir = await mkdtemp("/tmp/orbit-preflight-");
   t.after(() => rm(dir, { recursive: true, force: true }));
   const modelPath = `${dir}/model.gguf`;
-  await writeFile(modelPath, gguf()); await truncate(modelPath, 4 * 1024 ** 3);
+  await writeFile(modelPath, modelGguf()); await truncate(modelPath, 4 * 1024 ** 3);
   const config = { modelPath, executable: process.execPath, workingDirectory: dir, host: "127.0.0.1", context: 512, gpuLayers: 0,
     args: ["--model", modelPath, "-c", "32768", "-ngl", "all", "-ctk", "q8_0", "-ctv=q4_0"], extraArgs: ["-ctk", "q8_0", "-ctv=q4_0"] };
   const dependencies = { requireModel: async (path) => assert.equal(path, modelPath), port: 0,
@@ -40,6 +40,6 @@ test("memory and trained-context warnings are advisory, using real launch argv",
   await writeFile(modelPath, Buffer.from("GGUF"));
   const noMetadata = await launchPreflight(config, dependencies);
   assert.equal(noMetadata.ok, true); assert.deepEqual(noMetadata.warnings, []);
-  await writeFile(modelPath, gguf(llamaEntries().map(([key, type, value]) => [key, type, key === "general.architecture" ? "mamba" : value])));
+  await writeFile(modelPath, modelGguf(llamaEntries().map(([key, type, value]) => [key, type, key === "general.architecture" ? "mamba" : value])));
   assert.equal((await launchPreflight(config, dependencies)).warnings.length, 0);
 });

@@ -189,6 +189,35 @@ class HeaderReader {
   }
 }
 
+// Inspect the tensor directory without loading weights. A vocabulary GGUF can
+// have the same architecture and tokenizer metadata as the actual model.
+async function inspectWeights(reader, count, alignment = 32) {
+  if (!Number.isSafeInteger(alignment) || alignment < 1 || alignment > 65536 || alignment & (alignment - 1))
+    throw new Error("Invalid GGUF alignment");
+  if (count > 100_000) throw new Error("Invalid GGUF tensor count");
+  let embeddings = false;
+  let firstBlock = false;
+  let dataEnd = 0;
+  for (let i = 0; i < count; i++) {
+    // Even a one-dimensional tensor needs at least 32 bytes of descriptors.
+    const name = await reader.string(true, (count - i) * 32);
+    const dimensions = await reader.u32();
+    if (!name || dimensions < 1 || dimensions > 4) throw new Error("Invalid GGUF tensor descriptor");
+    let elements = 1;
+    for (let axis = 0; axis < dimensions; axis++) elements *= await reader.u64();
+    if (!elements || !Number.isSafeInteger(elements)) throw new Error("Invalid GGUF tensor shape");
+    const type = await reader.u32();
+    const offset = await reader.u64();
+    // Use a conservative lower bound for unknown quantizations.
+    const bytes = type === 0 ? elements * 4 : type === 1 || type === 30 ? elements * 2 : Math.ceil(elements / 8);
+    dataEnd = Math.max(dataEnd, offset + bytes);
+    if (name === "token_embd.weight") embeddings = true;
+    if (name.startsWith("blk.0.")) firstBlock = true;
+  }
+  if (Math.ceil(reader.position / alignment) * alignment + dataEnd > reader.size) throw new Error("Truncated GGUF weights");
+  return { embeddings, firstBlock };
+}
+
 async function parse(pathname, info, limits) {
   let file;
   let reader;
@@ -202,6 +231,8 @@ async function parse(pathname, info, limits) {
     if (version === 0x02000000 || version === 0x03000000) throw new Error("Big-endian GGUF is unsupported");
     if (version !== 2 && version !== 3) throw new Error(`Unsupported GGUF version ${version}`);
     const tensorCount = await reader.u64();
+    if (limits.verifyWeights && !tensorCount && !/-00001-of-\d{5}\.gguf$/i.test(pathname))
+      return { metadata: null, noWeights: true, reason: "This GGUF contains no model weights.", bytesRead: reader.bytesRead };
     const count = await reader.u64();
     if (count > 100_000) throw new Error("GGUF metadata entry limit exceeded");
     const values = new Map();
@@ -212,8 +243,15 @@ async function parse(pathname, info, limits) {
       const type = await reader.u32();
       if (key === "tokenizer.chat_template" || key.startsWith("tokenizer.chat_template.")) chatTemplate = true;
       const keep =
-        ["general.architecture", "general.name", "general.size_label", "general.file_type", "general.type", "split.count"].includes(key) ||
-        [...SUFFIXES].some((suffix) => key.endsWith(`.${suffix}`));
+        [
+          "general.architecture",
+          "general.name",
+          "general.size_label",
+          "general.file_type",
+          "general.type",
+          "general.alignment",
+          "split.count",
+        ].includes(key) || [...SUFFIXES].some((suffix) => key.endsWith(`.${suffix}`));
       const value = await reader.value(type, keep);
       if (keep) values.set(key, value);
     }
@@ -234,6 +272,8 @@ async function parse(pathname, info, limits) {
       metadata: {
         version,
         tensorCount,
+        type: string("general.type"),
+        weights: limits.verifyWeights ? await inspectWeights(reader, tensorCount, values.get("general.alignment")) : undefined,
         architecture,
         name: string("general.name"),
         sizeLabel: string("general.size_label"),

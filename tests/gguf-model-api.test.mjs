@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import test from "node:test";
-import { gguf } from "./gguf-fixture.mjs";
+import { modelGguf } from "./gguf-fixture.mjs";
 
 test("model API exposes real header metadata and preserves filename fallback", async (t) => {
   const dir = await mkdtemp("/tmp/orbit-model-api-");
@@ -11,7 +11,7 @@ test("model API exposes real header metadata and preserves filename fallback", a
   await new Promise((resolve) => reservation.listen(0, "127.0.0.1", resolve));
   const port = reservation.address().port; await new Promise((resolve) => reservation.close(resolve));
   await writeFile(`${dir}/config.json`, JSON.stringify({ modelDirectories: [dir], services: [], uiTarget: "http://127.0.0.1:1" }));
-  await writeFile(`${dir}/wrong-70B-Q8_0.gguf`, gguf());
+  await writeFile(`${dir}/wrong-70B-Q8_0.gguf`, modelGguf());
   await writeFile(`${dir}/fallback-7B-Q5_0.gguf`, "GGUF-short");
   const child = spawn(process.execPath, ["agent/server.mjs"], {
     cwd: new URL("..", import.meta.url),
