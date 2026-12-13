@@ -24,6 +24,12 @@ by Orbit, open **Settings → Local AI engine**.
 See the [desktop guide](docs/desktop.md) for package builds, signing, updates,
 and moving to another computer.
 
+## Manage Orbit from another device
+
+On the computer running your models, open **Settings → Remote access** and
+select **Enable Tailscale**. Open the private link on another device signed in
+to the same Tailscale account. [Remote access guide](docs/desktop.md#remote-access)
+
 ## Run from source
 
 With Node.js 22.13+ and npm installed, run these commands from the repository root.

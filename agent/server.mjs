@@ -21,6 +21,7 @@ import { summarizeLaunchFailure } from "./launch-failure.mjs";
 import { detectPhysicalCores } from "./cpu-topology.mjs";
 import { launchPreflight, simpleSupport, resolveManagedArguments } from "./launch-preflight.mjs";
 import { scanModelFolders, validateModelSelection } from "./model-library.mjs";
+import { createRemoteAccess } from "./remote-access.mjs";
 import { createDesktopSettings } from "./desktop-update.mjs";
 import { automaticLaunch, simpleOptions } from "./starter-models.mjs";
 import { createMigration } from "./migration.mjs";
@@ -1611,6 +1612,11 @@ async function handleApi(request, response, url) {
     return json(response, 200, { ok: true });
   }
   if (url.pathname === "/api/setup/check" && request.method === "POST") return json(response, 200, await localSetup.check());
+  if (url.pathname === "/api/remote-access") {
+    if (request.method === "GET") return json(response, 200, await remoteAccess.status(request));
+    if (request.method === "POST") return json(response, 200, await remoteAccess.change(request, await readJsonBody(request)));
+    throw httpError(405, "Use GET or POST for remote access.");
+  }
   if (localSetup.busy() && url.pathname !== "/api/desktop" && !["GET", "HEAD", "OPTIONS"].includes(request.method))
     throw httpError(409, "Wait for local AI setup to finish or cancel it first.");
   if (url.pathname === "/api/desktop") {
@@ -1697,9 +1703,18 @@ if (startupState.benchmarkRuns.some((run) => run.status === "running"))
   });
 
 // Let the guard return the same JSON 421 for missing Host on all Node versions.
-export const server = createServer({ requireHostHeader: false }, async (request, response) => {
+export const server = createServer({ requireHostHeader: false }, handleRequest);
+const guardServe = createRequestGuard({ bindHost: "127.0.0.1", requireTailscaleIdentity: true });
+const remoteAccess = createRemoteAccess({
+  path: statePath + ".remote-access.json",
+  handle: handleRequest,
+  managed: requireTailscaleIdentity || Boolean(basicAuthUser || basicAuthPassword) || !["127.0.0.1", "::1", "localhost"].includes(host),
+});
+server.once("listening", () => void remoteAccess.resume().catch(() => console.error("Could not restore remote access.")));
+
+async function handleRequest(request, response, viaServe = false) {
   try {
-    const url = guardRequest(request);
+    const url = viaServe ? guardServe(request) : guardRequest(request);
     if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return await handleGateway(request, response, url);
     if (!authorize(request)) return unauthorized(response);
     if (url.pathname.startsWith("/api/")) {
@@ -1736,11 +1751,12 @@ export const server = createServer({ requireHostHeader: false }, async (request,
     if (!response.headersSent) json(response, error.status ?? 500, { error: error.message ?? "Internal server error" });
     else response.end();
   }
-});
+}
 
 // Uploading a multi-gigabyte local model can exceed Node's five-minute default.
 server.requestTimeout = 2 * 60 * 60 * 1000;
 function shutdown() {
+  remoteAccess.close();
   localSetup.cancel();
   clearInterval(healthTimer);
   clearInterval(telemetryTimer);

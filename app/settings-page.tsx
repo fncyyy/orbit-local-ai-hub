@@ -5,6 +5,7 @@ import { orbitRequest } from "./orbit-api";
 import { FolderPicker } from "./model-import";
 import { ExistingInstall, ModelPreferences } from "./everyday";
 import { AppearanceControls } from "./appearance";
+import { RemoteAccess } from "./remote-access";
 import { DesktopSettings } from "./desktop-settings";
 import { EngineSettings } from "./local-setup";
 import { EnergySettings } from "./energy";
@@ -20,6 +21,7 @@ type Recording = { telemetry: boolean; capturePrompts: boolean; captureBackend: 
 // Settings is one long page; these jump to its sections in page order.
 const SECTIONS = [
   ["appearance", "Appearance"],
+  ["remote-access", "Remote access"],
   ["import", "Existing installation"],
   ["gateway", "Gateway"],
   ["notifications", "Notifications"],
@@ -116,6 +118,7 @@ export function SettingsPage({
       </section>
       <EngineSettings navigate={navigate} />
       {service?.localEngine && <ModelPreferences />}
+      <RemoteAccess notify={notify} />
       <DesktopSettings serviceId={service?.id} />
       <ExistingInstall navigate={navigate} />
       {technical && <GatewaySettings notify={notify} />}

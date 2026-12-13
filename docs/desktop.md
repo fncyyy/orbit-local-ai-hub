@@ -19,6 +19,18 @@ Orbit listens on `127.0.0.1` and prefers port 9475. If that port is in use, Orbi
 2. Orbit checks the files, chooses settings for the available hardware and tests a real reply. If loading fails it tries lower memory settings. You can close the tab during setup and reopen Orbit to see progress. After a cancellation, **Try again** reuses verified files and resumes a partial model download when the server allows it.
 3. When Chat opens, send a message. Orbit can start your saved model again on demand. To switch, select **Choose a model** from the model menu in Chat. If you skipped setup, open **Models → Get a model**.
 
+## Remote access
+
+1. Install [Tailscale](https://tailscale.com/download) on the computer running Orbit and on your phone or other computer. Sign in with the same account on both devices.
+2. On the host, open **Settings → Remote access** and choose **Enable Tailscale**. If prompted, enable HTTPS certificates in Tailscale and try again.
+3. Choose **Copy link** and open the HTTPS address on your other device. You can chat, switch models and manage the host. Chat history stays in each browser.
+
+Remote access starts off. Orbit checks the Tailscale login on every remote request. Other users and tagged devices cannot use this link. Your [Tailscale access rules](https://tailscale.com/docs/features/tailscale-serve) must also allow the connection. Orbit uses a free Serve port from 9475 to 9499 and leaves the llama.cpp bind address unchanged.
+
+Keep the host awake, connected to Tailscale and running Orbit. For unattended use, enable **Launch when I sign in** and **Keep Orbit running in the background**. Orbit remembers your choice on this host and reopens the link when it starts. To disconnect your devices, choose **Turn off remote access** on the host.
+
+If Tailscale denies permission, ask the host administrator to allow your account to use Serve. Installations already configured for [external network access](configuration.md#ubuntu-services) keep their existing access controls.
+
 ## Personalize Orbit
 
 Open **Appearance** from the palette icon in the header or go to **Settings → Appearance**. Halo keeps your chat history alongside the conversation on larger screens. Paper opens history from the clock icon and gives the conversation more room. Choose **System** to follow your computer’s color scheme, or keep either theme in **Light** or **Dark** mode.
