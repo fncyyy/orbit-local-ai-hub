@@ -36,6 +36,7 @@ for (const mode of ["tailscale", "basic"]) test(`real backend guards admin, gate
   const configPath = join(directory, "config.json");
   await writeFile(configPath, JSON.stringify({ modelDirectories: [], uiTarget: `http://127.0.0.1:${ui.address().port}`, services: [
     { id: "llama-cpp", name: "Fixture", launch: { command: "never-invoked" } },
+    { id: "process-fixture", name: "Process fixture", launch: { command: process.execPath, args: ["-e", "console.error('prompt eval time = 1 ms, 3000 tokens per second'); setTimeout(() => {}, 5000)"] } },
     { id: "journal-fixture", name: "Journal fixture", systemd: { unit: "fixture.service" } },
     { id: "stack-a", name: "A", systemd: { unit: "stack-a.service" }, launcher: { configPath: join(directory, "launch.json") } },
     // Orbit follows an externally started stack only once it answers its health check.
@@ -122,6 +123,14 @@ for (const mode of ["tailscale", "basic"]) test(`real backend guards admin, gate
   for (let n = 0; n < 3; n++) {
     const logs = (await call("/api/services/journal-fixture/logs")).json().logs;
     assert.equal(logs.length, 1, "GET journal failures do not append to the log buffer"); assert.match(logs[0].message, /fixture-unavailable/);
+  }
+  const processFixture = (await call("/api/services/process-fixture/start", { method: "POST" })).json();
+  try {
+    assert.ok(processFixture.pid > 0);
+    const logs = (await call("/api/services/process-fixture/logs")).json().logs;
+    assert.equal(logs.find((line) => line.stream === "stderr")?.pid, processFixture.pid, "widget can identify output from the current process");
+  } finally {
+    await call("/api/services/process-fixture/stop", { method: "POST" });
   }
   for (const action of ["start", "stop", "restart"]) assert.equal((await call(`/api/services/llama-cpp/${action}`)).status, 404, "GET never executes service actions");
   await new Promise((resolve) => setTimeout(resolve, 850)); // Expire the initial service observation cache.

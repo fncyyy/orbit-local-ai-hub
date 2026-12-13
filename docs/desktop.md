@@ -84,13 +84,15 @@ Open **Settings → Orbit desktop**. Builds with a publisher feed offer **Check 
 
 Orbit checks an Ed25519 signature, version, byte count and SHA-256 digest before staging an update. Once idle, Orbit stops the agent, takes a private backup of the configuration, model launch records and SQLite files under `updates/backup-*`, and starts the new code. Startup runs configuration and database migrations. Orbit checks the dashboard and health API before accepting the new version. If the restart fails, it restores the prior data and code. To revert a working update, choose **Return to** in the same section. This changes the application version and keeps current data.
 
-These updates cover the dashboard, agent and server runtime scripts. Use a new native installer to upgrade Node, the app launcher or the Mac companions.
+These updates cover the dashboard, agent and server runtime scripts. Use a new native installer to upgrade Node, the app launcher or the Mac widget or floating panel.
 
-## Mac companion
+## Mac widget and floating panel
 
-Choose **Open Session Widget** or **Open Floating Panel** from Orbit's menu bar icon. Each can discover the desktop installation on this Mac, including a fallback port. Existing saved connections take priority. To add the session widget, right-click the desktop, choose **Edit Widgets**, search for **Orbit Widgets** and add **Orbit Session**. macOS controls refresh timing.
+Choose **Widget Settings…** in Orbit’s menu bar menu to preview the session widget, change its appearance or pair a server. **Show Floating Panel** opens a draggable panel in the same app. The menu also lets you hide, pin and export the panel. Hiding it stops polling. Quitting Orbit closes the panel.
 
-To pair a remote HTTPS deployment, open its Settings page on the Mac and select **Pair Mac widget**. Review the address and service ID in Orbit Widgets before choosing **Save connection**. Links carry no passwords or access tokens. See [the companion guide](../mac-widget/README.md) for supported authentication.
+On the desktop, right-click and choose **Edit Widgets**, search for **Orbit** and add **Orbit Session**. If upgrading from the standalone Orbit Widgets app, replace its old desktop widget with the one listed under Orbit. macOS controls refresh timing.
+
+Both views share the saved Orbit Widgets connection and appearance. Without a saved server, Orbit follows its local desktop port. To pair a remote HTTPS deployment, open its Settings page on the Mac and select **Pair Mac widget**. Review the address and service ID in Orbit before choosing **Save connection**. Links carry no passwords or access tokens. See the [widget guide](../mac-widget/README.md) for supported authentication.
 
 ## User data
 
@@ -105,7 +107,7 @@ The app creates a private profile on first launch. Replacing the application lea
 
 Run `npm ci` in the project directory first. Packaging needs `curl`, `tar` and internet access on the first build for each target. The build checks the downloaded Node archive against a pinned SHA-256 digest and caches it in `out/desktop/cache`.
 
-- On a Mac with Xcode Command Line Tools, `npm run desktop:build` produces `out/desktop/Orbit.app`, `out/desktop/Orbit-macOS-<arch>.pkg` and `out/desktop/Orbit-macOS-<arch>.zip` for the local architecture. By default the apps are ad-hoc signed, the installer is unsigned and there is no Apple notarization. macOS may block a downloaded copy.
+- On a Mac with Xcode Command Line Tools, `npm run desktop:build` produces `out/desktop/Orbit.app`, `out/desktop/Orbit-macOS-<arch>.pkg` and `out/desktop/Orbit-macOS-<arch>.zip` for the local architecture. Pass `-- --darwin-x64` or `-- --darwin-arm64` to target the other Mac architecture. By default the apps are ad-hoc signed, the installer is unsigned and there is no Apple notarization. macOS may block a downloaded copy.
 - On Linux, `npm run desktop:build` produces `out/desktop/Orbit-linux-<arch>.deb`. From either host, `npm run desktop:build -- --linux-x64` or `npm run desktop:build -- --linux-arm64` selects the corresponding Ubuntu target.
 
 After building the UI, `node --test tests/desktop*.test.mjs` exercises the launcher, login preferences, signed restart and recovery with isolated profiles. `node scripts/desktop/smoke.mjs` runs the built ZIP on Mac or the installed Debian package on Linux. The disposable Ubuntu CI job also installs user services, runs `systemd-analyze --user verify` and checks the real local UI and backend.
@@ -120,7 +122,7 @@ Set these environment variables on a dedicated release machine before building.
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ORBIT_UPDATE_KEY`         | Path to the publisher's private Ed25519 PEM file. Reuse this identity for the release line. Only its public key enters the app.                                                                |
 | `ORBIT_UPDATE_FEED`        | Optional HTTPS directory ending in `/` that serves the signed update pair directly, without redirects. Requires an explicit publisher key.                                                     |
-| `ORBIT_MAC_IDENTITY`       | Developer ID Application identity for the Node runtime, WidgetKit extension, companions and host app. Enables hardened runtime and timestamped signatures. Requires an explicit publisher key. |
+| `ORBIT_MAC_IDENTITY`       | Developer ID Application identity for the Node runtime, WidgetKit extension and host app. Enables hardened runtime and timestamped signatures. Requires an explicit publisher key. |
 | `ORBIT_INSTALLER_IDENTITY` | Developer ID Installer identity for the Mac package.                                                                                                                                           |
 | `ORBIT_NOTARY_PROFILE`     | Optional Xcode notarytool keychain profile. With both Apple identities supplied, this submits the app and package to Apple, waits, staples and validates the tickets.                          |
 

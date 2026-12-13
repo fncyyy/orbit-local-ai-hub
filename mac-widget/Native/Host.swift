@@ -2,67 +2,100 @@ import AppKit
 import SwiftUI
 import WidgetKit
 
-#if !ORBIT_TESTING
+#if !ORBIT_TESTING && !ORBIT_DESKTOP
 @main struct OrbitWidgetsApp: App {
+    @StateObject private var store = WidgetHostStore()
     var body: some Scene {
-        WindowGroup("Orbit Widgets") { WidgetSettings() }
-            .defaultSize(width: 446, height: 520)
+        Window("Orbit Widgets", id: "session") { WidgetSettings(store: store) }
             .windowResizability(.contentSize)
     }
 }
 #endif
 
 struct WidgetSettings: View {
-    @StateObject private var store = WidgetHostStore()
+    @ObservedObject var store: WidgetHostStore
+    @Environment(\.colorScheme) private var system
+
+    private var instructions: String {
+        store.connection == nil
+            ? "Save a connection to see your model. Use HTTPS for a remote server or HTTP on localhost."
+            : "Right-click your desktop, choose Edit Widgets and search for Orbit to add Orbit Session."
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Orbit Session").font(.title2)
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("Orbit base URL", text: $store.endpointInput)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Orbit base URL")
-                HStack {
-                    TextField("Inference service ID", text: $store.serviceIDInput)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Inference service ID")
-                    Button("Save connection") { store.saveConnection() }.disabled(store.refreshing)
-                }
-                Text("Local Orbit is detected automatically. Use HTTPS for a remote server and enter the service ID from its Orbit settings.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            SessionFace(entry: store.entry).padding(18).frame(width: 350, height: 170)
-                .background(SessionFace.background, in: RoundedRectangle(cornerRadius: 24))
-            Text("Right-click your desktop → Edit Widgets → Orbit Widgets. Add the wide Orbit Session widget.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+        // Keep native controls in the system appearance. Changing the window's
+        // preferred scheme can leave stale foreground colors on a return to System.
+        let palette = SessionPalette(store.appearance, system: system)
+        let preview = store.connection == nil || store.showExample ? SessionEntry.example : store.entry
+        VStack(alignment: .leading, spacing: 15) {
             HStack {
-                Button(store.refreshing ? "Refreshing…" : "Refresh widget") { Task { await store.refresh() } }.disabled(store.refreshing || store.connection == nil)
+                Text("Orbit Session").font(.title2.weight(.semibold))
+                Spacer()
+                Button { Task { await store.refresh() } } label: {
+                    Label("Refresh widget", systemImage: "arrow.clockwise")
+                }.disabled(store.refreshing || store.connection == nil)
+            }
+            SessionCard(entry: preview, appearance: store.appearance) { colors in
+                SessionTime(entry: preview, palette: colors)
+            }
+            HStack {
+                if store.connection != nil, let note = store.entry.note {
+                    Button(store.showExample ? "Show status" : "Show sample") { store.showExample.toggle() }
+                    if store.showExample {
+                        Text(note).lineLimit(1).font(.caption).foregroundStyle(.secondary).help(note)
+                    }
+                } else {
+                    Text(store.connection == nil ? "No connection saved" : store.refreshing ? "Updating…" : "Preview refreshes every 10s")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Stop server") { store.control("stop") }.disabled(!store.canControl)
                 Button("Restart") { store.control("restart") }.disabled(!store.canControl)
+            }.controlSize(.small)
+            Divider()
+            HStack {
+                Text("Appearance").font(.headline)
+                Spacer()
+                Button("Revert") { store.revertAppearance() }.disabled(!store.appearanceChanged)
+                Button("Apply") { store.applyAppearance() }.disabled(!store.appearanceChanged)
             }
-            Text("Preview refreshes every 10 seconds while visible. macOS schedules desktop widget updates.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if !store.status.isEmpty {
-                Text(store.status).font(.caption).foregroundStyle(.secondary)
+            AppearanceControls(appearance: $store.appearance)
+            Divider()
+            HStack {
+                Text("Connection").font(.headline)
+                Spacer()
+                Button("Save connection") { store.saveConnection() }.disabled(store.refreshing)
             }
-        }.padding(24).frame(width: 398)
-            .background(WindowVisibilityReader { store.windowVisible = $0 })
-            .task(id: store.pollingID) {
-                guard store.windowVisible, store.connection != nil else { return }
-                await store.refresh(reloadWidget: false)
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
-                    guard !Task.isCancelled else { return }
-                    await store.refresh(reloadWidget: false)
+            Grid(alignment: .leading, verticalSpacing: 8) {
+                GridRow {
+                    Text("Orbit URL")
+                    TextField("https://orbit.example.com", text: $store.endpointInput)
+                        .accessibilityLabel("Orbit base URL")
                 }
+                GridRow {
+                    Text("Service ID")
+                    TextField("llama-cpp", text: $store.serviceIDInput)
+                        .accessibilityLabel("Inference service ID")
+                }
+            }.textFieldStyle(.roundedBorder)
+            Text(store.status.isEmpty ? instructions : store.status)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 34, alignment: .topLeading)
+        }
+        .frame(width: 350).padding(24)
+        .tint(palette.accent)
+        .background(WindowVisibilityReader { store.windowVisible = $0 })
+        .task(id: store.pollingID) {
+            guard store.windowVisible else { return }
+            store.syncAppearance()
+            guard store.connection != nil else { return }
+            while !Task.isCancelled {
+                await store.refresh(reloadWidget: false)
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
             }
-            .onOpenURL { link in
-                if let connection = OrbitConnection(link: link) {
-                    store.endpointInput = connection.endpoint.absoluteString
-                    store.serviceIDInput = connection.serviceID
-                    store.status = "Review this address, then choose Save connection to pair."
-                } else { Task { await store.refresh() } }
-            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.syncAppearance() }
+        .onOpenURL { store.open($0) }
     }
 }
 
@@ -110,20 +143,88 @@ final class VisibilityView: NSView {
     @Published var endpointInput: String
     @Published var serviceIDInput: String
     @Published private(set) var connection: OrbitConnection?
+    @Published var appearance: WidgetAppearance
+    @Published private var savedAppearance: WidgetAppearance
+    var appearanceChanged: Bool { appearance != savedAppearance }
     @Published var windowVisible = false
-    @Published var entry = SessionEntry.placeholder
+    @Published var showExample = false
+    @Published var entry = SessionEntry.placeholder {
+        didSet { if entry.note == nil { showExample = false } }
+    }
     @Published var refreshing = false
     @Published var status = ""
     private let preferencesDomain: String
     var pollingID: String { "\(windowVisible):\(connection?.endpoint.absoluteString ?? ""):\(connection?.serviceID ?? "")" }
-    var canControl: Bool { connection != nil && !refreshing && entry.canControl && entry.serviceRunning }
+    var canControl: Bool { connection != nil && !showExample && !refreshing && entry.canControl && entry.serviceRunning &&
+        connection == OrbitConnection(endpoint: endpointInput, serviceID: serviceIDInput) }
 
     init(preferencesDomain: String = WidgetPreferences.domain) {
         self.preferencesDomain = preferencesDomain
         let saved = WidgetPreferences.load(domain: preferencesDomain)
+        let theme = WidgetAppearance.load(domain: preferencesDomain)
+        appearance = theme
+        savedAppearance = theme
         connection = saved
+        if saved != nil { entry = .connecting }
         endpointInput = saved?.endpoint.absoluteString ?? OrbitEndpoint.defaultURL
         serviceIDInput = saved?.serviceID ?? OrbitService.defaultID
+    }
+
+    func desktopReady(_ url: URL) {
+        guard WidgetPreferences.advertise(url, domain: preferencesDomain) else { return }
+        let next = WidgetPreferences.load(domain: preferencesDomain)
+        if connection != next, let next {
+            // Preserve a pairing draft if Orbit was launched through a URL.
+            if endpointInput == (connection?.endpoint.absoluteString ?? OrbitEndpoint.defaultURL) &&
+                serviceIDInput == (connection?.serviceID ?? OrbitService.defaultID) {
+                endpointInput = next.endpoint.absoluteString
+                serviceIDInput = next.serviceID
+            }
+            connection = next
+            entry = .connecting
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession")
+    }
+
+    func open(_ link: URL) {
+        if let connection = OrbitConnection(link: link) {
+            endpointInput = connection.endpoint.absoluteString
+            serviceIDInput = connection.serviceID
+            status = "Review this address, then choose Save connection to pair."
+        } else if link.scheme == "orbit-widget", link.host == "appearance", let theme = WidgetAppearance.from(link: link) {
+            revertAppearance()
+            appearance = theme
+            status = appearanceChanged ? "Choose Apply to use this appearance for your widget and panel." : "Your widget already matches Orbit."
+        } else if link.absoluteString == "orbit-widget://refresh" {
+            Task { await refresh() }
+        } else {
+            status = "This Orbit link is invalid. Open Settings in Orbit and try again."
+        }
+    }
+
+    func syncAppearance() {
+        guard !appearanceChanged else { return }
+        let current = WidgetAppearance.load(domain: preferencesDomain)
+        if current != savedAppearance {
+            savedAppearance = current
+            appearance = current
+        }
+    }
+
+    func revertAppearance() {
+        savedAppearance = WidgetAppearance.load(domain: preferencesDomain)
+        appearance = savedAppearance
+        status = ""
+    }
+
+    func applyAppearance() {
+        guard appearance.save(domain: preferencesDomain) else {
+            status = "Could not save appearance. Check access to your macOS preferences."
+            return
+        }
+        savedAppearance = appearance
+        status = "Appearance saved. macOS schedules desktop widget updates."
+        WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession")
     }
 
     func saveConnection() {
@@ -140,10 +241,11 @@ final class VisibilityView: NSView {
             status = "Could not save the connection. Check access to your macOS preferences."
             return
         }
+        showExample = false
         connection = next
         endpointInput = next.endpoint.absoluteString
         serviceIDInput = next.serviceID
-        entry = .placeholder
+        entry = .connecting
         status = "Connection saved"
         WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession")
         Task { await refresh(reloadWidget: false) }
@@ -154,10 +256,12 @@ final class VisibilityView: NSView {
         refreshing = true
         defer { refreshing = false }
         let updatedEntry = await WidgetClient.load(connection: connection)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, self.connection == connection else { return }
         entry = updatedEntry
-        if reloadWidget { WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession") }
-        status = "Updated \(Date().formatted(date: .omitted, time: .standard))"
+        if reloadWidget {
+            WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession")
+            status = "Widget refresh requested. macOS schedules desktop updates."
+        }
     }
     func control(_ action: String) {
         guard canControl, let connection, ["stop", "restart"].contains(action) else { return }

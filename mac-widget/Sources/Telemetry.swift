@@ -8,6 +8,9 @@ struct Dashboard: Decodable {
         var managed: Bool
         var state: String
         var pid: Int?
+        var activeInference: Bool?
+
+        var promptPID: Int? { state == "running" && activeInference != false ? pid : nil }
     }
     struct Runtime: Decodable {
         var model: Model
@@ -28,7 +31,7 @@ struct Dashboard: Decodable {
             var percent: Double
             var measured: Bool?
             var available: Int { max(0, totalTokens - usedTokens) }
-            var valid: Bool { measured != false && totalTokens > 0 }
+            var valid: Bool { measured != false && totalTokens > 0 && usedTokens >= 0 && percent.isFinite && percent >= 0 }
         }
     }
     func service(id: String) -> Service? { services.first { $0.id == id } }
@@ -37,7 +40,7 @@ struct Dashboard: Decodable {
 
 struct LogEnvelope: Decodable {
     var logs: [Entry]
-    struct Entry: Decodable { var at: String?; var message: String }
+    struct Entry: Decodable { var at: String?; var message: String; var pid: Int? }
 }
 
 struct PromptMeasurement: Equatable {
@@ -48,7 +51,8 @@ struct PromptMeasurement: Equatable {
         guard let pid else { return nil }
         let expression = try! NSRegularExpression(pattern: #"(?:prompt eval time|prompt processing).*?([0-9]+(?:\.[0-9]+)?) tokens per second"#)
         for log in logs.reversed() {
-            guard log.message.contains("[\(pid)]:") else { continue }
+            // Local process output carries a PID field. systemd embeds it in the journal line.
+            guard log.pid.map({ $0 == pid }) ?? log.message.contains("[\(pid)]:") else { continue }
             let text = log.message as NSString
             guard let match = expression.firstMatch(in: log.message, range: NSRange(location: 0, length: text.length)),
                   let rate = Double(text.substring(with: match.range(at: 1))), rate.isFinite, rate > 0 else { continue }
@@ -107,6 +111,13 @@ enum WidgetPreferences {
     static let domain = "local.orbit.widgets"
     static let key = "connection"
 
+    static func advertise(_ url: URL, domain: String = domain) -> Bool {
+        guard OrbitEndpoint.validate(url.absoluteString) != nil, url.scheme == "http",
+              url.host == "127.0.0.1", url.port != nil else { return false }
+        CFPreferencesSetAppValue("desktopEndpoint" as CFString, url.absoluteString as CFString, domain as CFString)
+        return CFPreferencesAppSynchronize(domain as CFString)
+    }
+
     static func discovered(domain: String = domain) -> OrbitConnection? {
         CFPreferencesAppSynchronize(domain as CFString)
         guard let address = CFPreferencesCopyAppValue("desktopEndpoint" as CFString, domain as CFString) as? String,
@@ -125,6 +136,51 @@ enum WidgetPreferences {
     @discardableResult static func save(_ connection: OrbitConnection, domain: String = domain) -> Bool {
         let value = ["endpoint": connection.endpoint.absoluteString, "serviceID": connection.serviceID]
         CFPreferencesSetAppValue(key as CFString, value as CFDictionary, domain as CFString)
+        return CFPreferencesAppSynchronize(domain as CFString)
+    }
+}
+
+// Browser appearance is local to each tab. Import only the widget-relevant
+// choices, and keep them separate from the connection and desktop discovery.
+struct WidgetAppearance: Codable, Equatable {
+    enum Layout: String, Codable, CaseIterable { case halo, paper }
+    enum Scheme: String, Codable, CaseIterable { case system, light, dark }
+    enum Accent: String, Codable, CaseIterable {
+        case auto, blue, forest, teal, rose, amber
+        var title: String {
+            switch self {
+            case .auto: return "Theme default"
+            case .blue: return "Ocean"
+            default: return rawValue.capitalized
+            }
+        }
+    }
+
+    var layout: Layout = .halo
+    var scheme: Scheme = .system
+    var accent: Accent = .auto
+    var artwork = true
+    static let key = "widgetAppearance"
+
+    static func from(link: URL) -> Self? {
+        guard link.scheme == "orbit-widget", link.host == "appearance",
+              let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        func field(_ name: String) -> String { items.first { $0.name == name }?.value ?? "" }
+        guard let layout = Layout(rawValue: field("layout")), let scheme = Scheme(rawValue: field("scheme")),
+              let accent = Accent(rawValue: field("accent")), ["show", "hide"].contains(field("artwork")) else { return nil }
+        return Self(layout: layout, scheme: scheme, accent: accent, artwork: field("artwork") == "show")
+    }
+
+    static func load(domain: String = WidgetPreferences.domain) -> Self {
+        CFPreferencesAppSynchronize(domain as CFString)
+        guard let data = CFPreferencesCopyAppValue(key as CFString, domain as CFString) as? Data,
+              let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return value
+    }
+
+    func save(domain: String = WidgetPreferences.domain) -> Bool {
+        guard let data = try? JSONEncoder().encode(self) else { return false }
+        CFPreferencesSetAppValue(Self.key as CFString, data as CFData, domain as CFString)
         return CFPreferencesAppSynchronize(domain as CFString)
     }
 }

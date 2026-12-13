@@ -14,8 +14,8 @@ const digests = {
 };
 const target = (process.argv[2] ?? `--${process.platform}-${process.arch}`).replace(/^--/, "");
 const [platform, arch] = target.split("-");
-if (!Object.hasOwn(digests, target) || (platform === "darwin" && target !== `${process.platform}-${process.arch}`)) {
-  throw new Error("Build on a native Mac or choose --linux-x64 or --linux-arm64.");
+if (!Object.hasOwn(digests, target) || (platform === "darwin" && process.platform !== "darwin")) {
+  throw new Error("Build macOS targets on a Mac or choose --linux-x64 or --linux-arm64.");
 }
 process.chdir(resolve(import.meta.dirname, ".."));
 const { version } = JSON.parse(readFileSync("package.json"));
@@ -68,10 +68,37 @@ function buildMac() {
   installRuntime(bin, resources);
   installApp(resources);
   writeFileSync(join(app, "Contents/Info.plist"), readFileSync("scripts/desktop/Info.plist", "utf8").replaceAll("VERSION", version));
+  const plugin = join(app, "Contents/PlugIns/Orbit Session.appex/Contents");
+  mkdirSync(join(plugin, "MacOS"), { recursive: true });
+  const plist = join(plugin, "Info.plist");
+  cpSync("mac-widget/Native/Widget.plist", plist);
+  for (const [field, value] of Object.entries({
+    CFBundleIdentifier: "local.orbit.command-center.session",
+    CFBundleVersion: version,
+    CFBundleShortVersionString: version,
+  }))
+    run("plutil", ["-replace", field, "-string", value, plist]);
+
+  const flags = ["-O", "-D", "ORBIT_DESKTOP", "-target", `${arch === "x64" ? "x86_64" : "arm64"}-apple-macosx14.0`];
+  const shared = ["Sources/Telemetry.swift", "Sources/SessionFace.swift", "Native/Session.swift"].map((file) => resolve("mac-widget", file));
   run("swiftc", [
-    "-O",
-    "-target",
-    `${arch === "x64" ? "x86_64" : "arm64"}-apple-macosx14.0`,
+    ...flags,
+    "-application-extension",
+    ...shared,
+    resolve("mac-widget/Native/Widget.swift"),
+    "-o",
+    join(plugin, "MacOS/OrbitSession"),
+    "-Xlinker",
+    "-e",
+    "-Xlinker",
+    "_NSExtensionMain",
+  ]);
+  run("swiftc", [
+    ...flags,
+    ...shared,
+    resolve("mac-widget/Sources/AppearanceControls.swift"),
+    resolve("mac-widget/Sources/OrbitPanel.swift"),
+    resolve("mac-widget/Native/Host.swift"),
     resolve("scripts/desktop/Orbit.swift"),
     "-o",
     join(bin, "Orbit"),
@@ -85,13 +112,6 @@ function buildMac() {
     }
   }
   run("iconutil", ["-c", "icns", "Orbit.iconset", "-o", join(resources, "Orbit.icns")]);
-  for (const [command, name] of [
-    ["build.sh", "Orbit Panel"],
-    ["build-native.sh", "Orbit Widgets"],
-  ]) {
-    run("zsh", [resolve("mac-widget", command)]);
-    cpSync(resolve("mac-widget/build", name + ".app"), join(app, "Contents/Helpers", name + ".app"), { recursive: true });
-  }
   const pkg = macInstaller({ app, bin, staging, version, arch, run });
   renameSync(pkg, join(output, basename(pkg)));
   const zip = `Orbit-macOS-${arch}.zip`;

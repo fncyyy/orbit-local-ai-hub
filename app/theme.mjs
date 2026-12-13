@@ -67,3 +67,11 @@ export function setAppearance(patch) {
 export function toggleTheme() {
   setAppearance({ scheme: document.documentElement.dataset.theme === "dark" ? "light" : "dark" });
 }
+
+// Keep pairing independent. This link previews a theme without sending any
+// service configuration or changing the widget's saved connection.
+/** @param {Record<string, string>} preferences */
+export function widgetAppearanceURL(preferences) {
+  const { layout, scheme, accent, artwork } = preferences;
+  return `orbit-desktop://appearance?${new URLSearchParams({ layout, scheme, accent, artwork })}`;
+}

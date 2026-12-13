@@ -7,7 +7,7 @@ a model needs, and compare answers and speed on your own hardware.
 
 ## Start chatting
 
-1. Install the `.pkg` on macOS 14+ or the `.deb` on Ubuntu Desktop. Open **Orbit**.
+1. Download the [latest release](https://github.com/fncyyy/orbit-local-ai-hub/releases/latest) and install the `.pkg` on macOS 14+ or the `.deb` on Ubuntu Desktop. Open **Orbit**.
 2. Keep the recommended model or pick a smaller download.
 3. Choose **Alongside other apps** to keep other apps responsive, or **Mainly for AI**
    to use all physical cores.

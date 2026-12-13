@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
-import { themeBootstrap, toggleTheme, setAppearance, appearanceOptions, defaultAppearance } from "../app/theme.mjs";
+import { themeBootstrap, toggleTheme, setAppearance, appearanceOptions, defaultAppearance, widgetAppearanceURL } from "../app/theme.mjs";
 
 function browser(saved, dark = false, blocked = false, appearance = null) {
   const values = new Map([
@@ -100,4 +100,11 @@ test("appearance synchronizes across tabs, validates individual fields and handl
   page.values.clear();
   page.listeners.storage({ key: null });
   assert.deepEqual(page.data, { ...defaultAppearance, theme: "dark" });
+});
+
+test("Mac widget links include the theme choices without pairing or browser-only preferences", () => {
+  const url = new URL(widgetAppearanceURL({ ...defaultAppearance, layout: "paper", accent: "rose", artwork: "hide", service: "private" }));
+  assert.equal(url.protocol, "orbit-desktop:");
+  assert.equal(url.hostname, "appearance");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { layout: "paper", scheme: "system", accent: "rose", artwork: "hide" });
 });

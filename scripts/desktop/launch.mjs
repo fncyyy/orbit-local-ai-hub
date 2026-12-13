@@ -139,9 +139,6 @@ async function launch() {
       if (ready) {
         if (state.trial) await releases.finish(true);
         console.log(`Orbit desktop ready at ${url}`);
-        if (process.platform === "darwin" && !process.argv.includes("--no-browser")) {
-          execFile("/usr/bin/defaults", ["write", "local.orbit.widgets", "desktopEndpoint", "-string", url], () => {});
-        }
         if (first && !background) openDashboard();
         first = false;
       }

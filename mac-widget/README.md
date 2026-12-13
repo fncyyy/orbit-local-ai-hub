@@ -1,13 +1,12 @@
 # Orbit for macOS
 
-Two native apps show telemetry from **your** Orbit backend: a WidgetKit desktop
-widget with a companion window, and a floating desktop panel. They show model,
-generation speed, prompt processing speed, used and available context tokens,
-and context percentage. Missing readings show an em dash.
+Orbit.app includes the Orbit Session desktop widget, widget settings and a floating panel. They show the model, generation and prompt processing speeds, context usage and available tokens. Missing readings show an em dash.
 
 ## Included with Orbit desktop
 
-The Mac desktop installer includes both companions. Launch either from Orbit's menu bar icon. A new companion follows the locally advertised desktop endpoint unless you save another connection. For a remote HTTPS server, open **Settings → Pair Mac widget** on this Mac, review the connection and select **Save connection**. The prebuilt apps run without developer tools.
+Open **Widget Settings…** or **Show Floating Panel** from Orbit’s menu bar icon. Add **Orbit Session** under **Orbit** in the macOS widget gallery. Both views use one connection and appearance. A saved Orbit Widgets connection takes priority over automatic local discovery. Previously saved standalone panel settings stay with that app.
+
+To pair a remote HTTPS server, open **Settings → Pair Mac widget** on this Mac, review the connection in Orbit and select **Save connection**. For the integrated app, follow the [desktop build instructions](../docs/desktop.md#build-from-source). The standalone builds below remain available for independent development and testing.
 
 ## Requirements for building from source
 
@@ -29,9 +28,25 @@ access control before enabling service management.
 The inference service ID defaults to `llama-cpp`. Set it to the `id` of the
 managed inference service in your backend's configuration (`GET /api/services`
 also lists IDs). The backend's configured inference service supplies the model
-telemetry; selecting an unrelated service does not select a different model.
+telemetry. When Orbit reports a different active service, the widget hides
+its measurements and disables controls until the IDs match.
 
-## Native desktop widget
+## Match the Orbit theme
+
+In Orbit’s **Appearance** controls on a Mac, select **Preview on Mac widget**.
+Orbit previews the browser’s Halo or Paper theme, System/Light/Dark
+mode, accent and artwork. Choose **Apply** to save for both Mac surfaces or
+**Revert** to discard. The link only carries those four choices. Repeat this
+step after changing the browser theme. System mode follows macOS automatically.
+The desktop may use its own tint when macOS renders widgets in monochrome.
+
+You can also edit these choices directly in **Widget Settings…**. The preview shows labeled sample readings until you
+connect. Choose **Show sample** to preview the layout while your model is
+stopped or unavailable. Live readings show when the widget updated, the generation and prompt
+rates in tokens per second, and how much of the context window is in use.
+“Last generation” means Orbit retained the last measured rate between samples.
+
+## Standalone widget development
 
 From the repository root:
 
@@ -71,13 +86,13 @@ explicit reload request.
 ### Local signing and shared settings
 
 The build scripts create ad-hoc signed apps for local use. The companion writes
-one connection value to the `local.orbit.widgets` preferences domain. The
+separate connection and appearance values to the `local.orbit.widgets` preferences domain. The
 sandboxed widget has outbound network access and a **read-only**
 `com.apple.security.temporary-exception.shared-preference.read-only` entitlement
 for that exact domain. This avoids depending on an App Group and developer-team
 signing. URL and service ID are saved together; no credentials are
 stored. The focused tests verify that a separately signed sandbox process can
-read the saved connection and cannot read an unrelated preferences domain.
+read the saved connection and appearance and cannot read an unrelated preferences domain.
 
 Apple documents this mechanism in [Shared Preference Domain Temporary
 Exceptions](https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/AppSandboxTemporaryExceptionEntitlements.html).
@@ -87,7 +102,7 @@ Apple's requirements for the temporary entitlement. If you change the
 companion bundle ID or preferences domain, update `WidgetPreferences.domain`
 and the widget entitlement together.
 
-## Floating panel
+## Standalone panel development
 
 ```sh
 zsh mac-widget/build.sh
@@ -98,12 +113,12 @@ Or double-click `Launch Orbit Panel.command`. The CPU icon in the menu bar
 provides **Connection…**, where you can set the URL and inference service ID,
 show or hide the panel, keep it above windows, open Orbit, export an image, or
 quit. Existing saved URLs and panel positions are preserved. Without a saved or discovered endpoint the panel defaults to `http://127.0.0.1:9472`; the floating panel's
-settings are independent from the WidgetKit app's settings.
+connection is independent from the WidgetKit app's connection.
 
 Drag the panel by its background or model name. It has no Dock icon and joins
 desktop Spaces. Generation and context refresh every two seconds. Prompt
 processing is the latest positive measurement from the current process's
-journal, checked every ten seconds. Hover a speed for its measurement timestamp.
+output or systemd journal, checked every ten seconds. Hover a speed for its measurement timestamp.
 Sampling does not run prompts or start a model. Stop and Restart are disabled
 when the service is unmanaged, offline, or stopped, and show backend errors
 when active work prevents an operation.

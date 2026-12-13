@@ -12,6 +12,10 @@ import Foundation
         precondition(PromptMeasurement.latest(in: logs, pid: nil) == nil)
         let processing = LogEnvelope.Entry(at: "d", message: "host llama[42]: prompt processing, n_tokens = 3072, progress = 0.99, t = 3.41 s / 902.10 tokens per second")
         precondition(PromptMeasurement.latest(in: logs + [processing], pid: 42)?.rate == 902.10)
+        let local = LogEnvelope.Entry(at: "e", message: "prompt eval time = 0.4 ms, 5800.0 tokens per second", pid: 42)
+        let previous = LogEnvelope.Entry(at: "f", message: "llama[42]: prompt eval time = 4 ms, 2 tokens per second", pid: 41)
+        precondition(PromptMeasurement.latest(in: [local, previous], pid: 42)?.rate == 5800)
+        precondition(PromptMeasurement.latest(in: [local], pid: 43) == nil)
         let zero = LogEnvelope.Entry(at: "e", message: "host llama[42]: prompt eval time = 0 ms / 0 tokens (0 ms per token, 0.00 tokens per second)")
         precondition(PromptMeasurement.latest(in: [zero], pid: 42) == nil)
         let json = #"{"services":[{"id":"llama-cpp","managed":true,"state":"running","pid":42}],"runtime":{"model":{"alias":"Qwen3.8-27B"},"throughput":{"tokensPerSecond":45.4,"stale":true},"context":{"usedTokens":17979,"totalTokens":72192,"percent":24.9,"measured":true},"healthy":true,"sessionId":"42:"}}"#

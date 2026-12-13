@@ -1,3 +1,4 @@
+import WidgetKit
 import AppKit
 import SwiftUI
 
@@ -7,14 +8,18 @@ import SwiftUI
     @Published var connected = false
     @Published var busy = false
     @Published var message: String?
-    @Published var modelName = "Orbit"
+    @Published var appearance = WidgetAppearance()
+    var entry: SessionEntry {
+        var entry = dashboard.map { SessionEntry.reading($0, serviceID: serviceID, prompt: prompt) } ?? .connecting
+        if let message { entry.note = message }
+        return entry
+    }
     var endpoint: URL
     var serviceID: String
     private let preferences: UserDefaults
     private var polling: Task<Void, Never>?
     private var sessionID: String?
     private var lastLogFetch = Date.distantPast
-    private var lastSuccess = Date.distantPast
     private var messageUntil = Date.distantPast
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -24,12 +29,13 @@ import SwiftUI
     }()
     init(preferences: UserDefaults = .standard) {
         self.preferences = preferences
+        if preferences === UserDefaults.standard { appearance = .load() }
         endpoint = OrbitEndpoint.validate(preferences.string(forKey: "endpoint") ?? "") ?? (preferences === UserDefaults.standard ? WidgetPreferences.discovered()?.endpoint : nil) ?? OrbitEndpoint.validate(OrbitEndpoint.defaultURL)!
         serviceID = OrbitService.validate(preferences.string(forKey: "serviceID") ?? "") ?? OrbitService.defaultID
     }
     var runtime: Dashboard.Runtime? { connected && dashboard?.runtime?.healthy == true ? dashboard?.runtime : nil }
     var service: Dashboard.Service? { dashboard?.service(id: serviceID) }
-    var canControl: Bool { connected && service?.managed == true && !busy }
+    var canControl: Bool { connected && service?.managed == true && service?.activeInference != false && processRunning && !busy }
     var processRunning: Bool { service?.state == "running" }
 
     func start() {
@@ -41,6 +47,11 @@ import SwiftUI
             }
         }
     }
+    func pause() {
+        polling?.cancel()
+        polling = nil
+    }
+
     func request(_ path: String, method: String = "GET") async throws -> Data {
         var request = URLRequest(url: endpoint.appendingPathComponent(path))
         request.httpMethod = method
@@ -58,129 +69,114 @@ import SwiftUI
         return data
     }
     func refresh() async {
+        if preferences === UserDefaults.standard {
+            let latest = WidgetAppearance.load()
+            if appearance != latest { appearance = latest }
+        }
         do {
             let next = try JSONDecoder().decode(Dashboard.self, from: await request("api/dashboard"))
             try Task.checkCancellation()
             let nextService = next.service(id: serviceID)
-            if sessionID != next.runtime?.sessionId || service?.pid != nextService?.pid {
+            if sessionID != next.runtime?.sessionId || service?.promptPID != nextService?.promptPID ||
+                dashboard?.runtime?.model.alias != next.runtime?.model.alias || next.runtime?.sleeping == true || next.runtime?.healthy != true {
                 prompt = nil; lastLogFetch = .distantPast; sessionID = next.runtime?.sessionId
             }
-            dashboard = next; connected = true; lastSuccess = Date()
-            if let alias = next.runtime?.model.alias, alias != "Unknown model" { modelName = alias }
-            if Date() > messageUntil { message = nil }
-            if next.runtime?.healthy == true && next.runtime?.sleeping != true && Date().timeIntervalSince(lastLogFetch) >= 10 {
+            dashboard = next; connected = true
+            if Date() > messageUntil || message == SessionEntry.offline.note { message = nil }
+            if let pid = nextService?.promptPID, next.runtime?.healthy == true && next.runtime?.sleeping != true && Date().timeIntervalSince(lastLogFetch) >= 10 {
                 lastLogFetch = Date()
                 do {
                     let logs = try JSONDecoder().decode(LogEnvelope.self, from: await request("api/services/\(serviceID)/logs"))
                     try Task.checkCancellation()
-                    if let measured = PromptMeasurement.latest(in: logs.logs, pid: nextService?.pid) { prompt = measured }
+                    if let measured = PromptMeasurement.latest(in: logs.logs, pid: pid) { prompt = measured }
                 } catch { /* Generation and context stay live if the optional journal is unavailable. */ }
             }
         } catch is CancellationError { return }
         catch {
             guard !Task.isCancelled else { return }
             connected = false
-            message = "Offline · check Orbit connection"
+            dashboard = nil
+            prompt = nil
+            lastLogFetch = .distantPast
+            message = SessionEntry.offline.note
         }
     }
     func control(_ action: String) {
         guard canControl, ["stop", "restart"].contains(action) else { return }
+        polling?.cancel()
         busy = true
         message = action == "stop" ? "Stopping server…" : "Restarting server…"
         messageUntil = .distantFuture
+        let target = endpoint
+        let id = serviceID
         Task {
+            defer { busy = false }
+            guard endpoint == target, serviceID == id else { return }
             do {
-                _ = try await request("api/services/\(serviceID)/\(action)", method: "POST")
+                _ = try await request("api/services/\(id)/\(action)", method: "POST")
+                guard endpoint == target, serviceID == id else { return }
                 message = action == "stop" ? "Stop requested" : "Restart requested"
-            } catch { message = error.localizedDescription }
+            } catch {
+                guard endpoint == target, serviceID == id else { return }
+                message = error.localizedDescription
+            }
             messageUntil = Date().addingTimeInterval(12)
-            busy = false
-            await refresh()
+            if polling != nil { start() } else { await refresh() }
         }
     }
-    func changeEndpoint(_ url: URL, serviceID: String? = nil) {
-        if let serviceID { self.serviceID = serviceID }
-        endpoint = url; dashboard = nil; prompt = nil; connected = false; modelName = "Orbit"
+    func follow(_ connection: OrbitConnection) {
+        guard connection.endpoint != endpoint || connection.serviceID != serviceID else { return }
+        pause()
+        serviceID = connection.serviceID
+        endpoint = connection.endpoint
+        dashboard = nil; prompt = nil; connected = false
         sessionID = nil; lastLogFetch = .distantPast; message = nil
+        messageUntil = .distantPast
+    }
+
+    func changeEndpoint(_ url: URL, serviceID: String? = nil) {
+        guard !busy, let next = OrbitConnection(endpoint: url.absoluteString, serviceID: serviceID ?? self.serviceID) else { return }
+        follow(next)
         preferences.set(url.absoluteString, forKey: "endpoint")
         preferences.set(self.serviceID, forKey: "serviceID")
         start()
     }
 }
 
-private let ink = Color(red: 0.89, green: 0.91, blue: 0.88)
-private let quiet = Color(red: 0.65, green: 0.70, blue: 0.64)
-
 struct OrbitWidgetView: View {
     @ObservedObject var store: OrbitStore
-    private var context: Dashboard.Runtime.Context? { store.runtime?.context.valid == true ? store.runtime?.context : nil }
-    private func number(_ value: Int?) -> String { value?.formatted(.number.grouping(.automatic)) ?? "—" }
-    private func rate(_ value: Double?) -> String { value.map { $0.formatted(.number.precision(.fractionLength($0 < 100 ? 1 : 0))) } ?? "—" }
-    private func timing(_ date: String?) -> String {
-        guard let date else { return "No measurement yet" }
-        return "Last measured: \(date)"
-    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(store.modelName).font(.system(size: 23, weight: .regular, design: .serif))
-                    .lineLimit(1).minimumScaleFactor(0.65).help(store.modelName)
-                Spacer(minLength: 2)
-                control("stop.fill", label: "Stop server", enabled: store.canControl && store.processRunning) { store.control("stop") }
-                control("arrow.clockwise", label: "Restart server", enabled: store.canControl && store.processRunning) { store.control("restart") }
-            }.frame(height: 29)
-            HStack(alignment: .top, spacing: 24) {
-                metric(label: "Generation", value: rate(store.runtime?.throughput.tokensPerSecond), unit: "tokens/s")
-                    .help(timing(store.runtime?.throughput.observedAt))
-                metric(label: "Prompt processing", value: rate(store.runtime?.sleeping == true ? nil : store.runtime == nil ? nil : store.prompt?.rate), unit: "pp/s")
-                    .help(timing(store.prompt?.at))
-                Spacer(minLength: 0)
-            }.padding(.top, 8)
-            Spacer(minLength: 6)
-            if let message = store.message {
-                Text(message).font(.system(size: 11)).foregroundStyle(quiet).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).help(message)
-            } else if !store.connected {
-                Text("Connecting to Orbit…").font(.system(size: 11)).foregroundStyle(quiet)
-            } else if store.runtime == nil || store.runtime?.sleeping == true {
-                Text(store.processRunning ? (store.runtime?.sleeping == true ? "Model sleeping" : "Waiting for model telemetry…") : "Server stopped")
-                    .font(.system(size: 11)).foregroundStyle(quiet)
-            } else {
-                HStack(alignment: .top, spacing: 22) {
-                    contextMetric(number(context?.usedTokens), label: "Tokens in use")
-                    contextMetric(number(context?.available), label: "Available")
-                    Spacer(minLength: 0)
-                    contextMetric(context.map { String(format: "%.1f%%", $0.percent) } ?? "—", label: "Context used")
-                }
-            }
-        }
-        .padding(.horizontal, 18).padding(.vertical, 15)
-        .frame(width: 350, height: 170)
-        .foregroundStyle(ink)
-        .background(Color(red: 0.145, green: 0.173, blue: 0.157))
-        .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 25, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.7))
-        .preferredColorScheme(.dark)
-    }
-    private func control(_ icon: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 11, weight: .medium)).frame(width: 26, height: 26)
-                .background(quiet.opacity(0.10), in: Circle()) }
-            .buttonStyle(.plain).foregroundStyle(quiet).disabled(!enabled).opacity(enabled ? 1 : 0.35)
-            .accessibilityLabel(label).help(label)
-    }
-    private func metric(label: String, value: String, unit: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.system(size: 10)).foregroundStyle(quiet)
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(value).font(.system(size: 31, weight: .light)).monospacedDigit().contentTransition(.identity)
-                Text(unit).font(.system(size: 10)).foregroundStyle(quiet)
+        SessionCard(entry: store.entry, appearance: store.appearance) { palette in
+            HStack(spacing: 6) {
+                control("stop.fill", "Stop server", palette) { store.control("stop") }
+                control("arrow.clockwise", "Restart server", palette) { store.control("restart") }
             }
         }
     }
-    private func contextMetric(_ value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value).font(.system(size: 15, weight: .regular)).monospacedDigit()
-            Text(label).font(.system(size: 9)).foregroundStyle(quiet)
+
+    private func control(_ icon: String, _ label: String, _ palette: SessionPalette, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).frame(width: 26, height: 26)
+                .background(palette.accent.opacity(0.1), in: Circle())
         }
+        .buttonStyle(.plain).foregroundStyle(palette.accent).disabled(!store.canControl)
+        .opacity(store.canControl ? 1 : 0.45).accessibilityLabel(label).help(label)
+    }
+}
+
+private final class PanelDraft: ObservableObject {
+    @Published var appearance = WidgetAppearance.load()
+}
+
+private struct PanelAppearance: View {
+    @ObservedObject var draft: PanelDraft
+    let storeEntry: SessionEntry
+
+    var body: some View {
+        VStack(spacing: 16) {
+            SessionCard(entry: storeEntry, appearance: draft.appearance) { _ in EmptyView() }
+            AppearanceControls(appearance: $draft.appearance)
+        }.frame(width: 350)
     }
 }
 
@@ -210,16 +206,24 @@ final class WidgetPanel: NSPanel {
     }
 }
 
-@MainActor final class OrbitApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor final class OrbitApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     let store = OrbitStore()
     var panel: WidgetPanel!
     var statusItem: NSStatusItem!
-    var pinItem: NSMenuItem!
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second launch just reopens the existing panel.
         let other = NSRunningApplication.runningApplications(withBundleIdentifier: "local.orbit.desktop-panel").filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
         if let existing = other.first { existing.activate(); NSApp.terminate(nil); return }
         NSApp.setActivationPolicy(.accessory)
+        createPanel()
+        installStandaloneMenu()
+        showPanel()
+        if let path = ProcessInfo.processInfo.environment["ORBIT_PANEL_CAPTURE"] {
+            Task { try? await Task.sleep(for: .seconds(5)); capture(path) }
+        }
+    }
+
+    func createPanel() {
         panel = WidgetPanel(contentRect: NSRect(x: 0, y: 0, width: 350, height: 170), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Orbit desktop panel"
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
@@ -234,24 +238,45 @@ final class WidgetPanel: NSPanel {
         keepOnScreen()
         panel.setFrameAutosaveName("OrbitPanelPosition")
         panel.level = UserDefaults.standard.bool(forKey: "pinned") ? .floating : .normal
-        panel.orderFrontRegardless()
+    }
+
+    private func installStandaloneMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: "Orbit")
         let menu = NSMenu()
-        add("Show / hide panel", action: #selector(togglePanel), to: menu)
-        pinItem = add("Keep above windows", action: #selector(togglePin), to: menu)
-        pinItem.state = panel.level == .floating ? .on : .off
+        addPanelItems(to: menu)
         menu.addItem(.separator())
         add("Open Orbit dashboard", action: #selector(openDashboard), to: menu)
+        add("Appearance…", action: #selector(editAppearance), to: menu)
         add("Connection…", action: #selector(connection), to: menu)
-        add("Save panel image…", action: #selector(saveImage), to: menu)
         menu.addItem(.separator())
         add("Quit Orbit panel", action: #selector(quit), to: menu)
         statusItem.menu = menu
+    }
+
+    func addPanelItems(to menu: NSMenu) {
+        add("Show Floating Panel", action: #selector(togglePanel), to: menu)
+        add("Keep Panel Above Windows", action: #selector(togglePin), to: menu)
+        add("Save Panel Image…", action: #selector(saveImage), to: menu)
+    }
+
+    func showPanel() {
+        keepOnScreen()
+        panel.orderFrontRegardless()
         store.start()
-        if let path = ProcessInfo.processInfo.environment["ORBIT_PANEL_CAPTURE"] {
-            Task { try? await Task.sleep(for: .seconds(5)); capture(path) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(togglePanel):
+            item.title = panel.isVisible ? "Hide Floating Panel" : "Show Floating Panel"
+        case #selector(togglePin):
+            item.state = panel.level == .floating ? .on : .off
+        case #selector(saveImage):
+            return panel.isVisible
+        default: break
         }
+        return true
     }
     @discardableResult func add(_ title: String, action: Selector, to menu: NSMenu) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item); return item
@@ -260,16 +285,45 @@ final class WidgetPanel: NSPanel {
         guard !NSScreen.screens.contains(where: { $0.visibleFrame.contains(panel.frame) }), let screen = NSScreen.main else { return }
         panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 370, y: screen.visibleFrame.maxY - 195))
     }
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { panel?.orderFrontRegardless(); return false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showPanel(); return false }
     func windowDidMove(_ notification: Notification) { panel?.saveFrame(usingName: "OrbitPanelPosition") }
-    @objc func togglePanel() { if panel.isVisible { panel.orderOut(nil) } else { keepOnScreen(); panel.orderFrontRegardless() } }
+    @objc func togglePanel() {
+        if panel.isVisible {
+            panel.orderOut(nil)
+            store.pause()
+        } else {
+            showPanel()
+        }
+    }
     @objc func togglePin() {
         let pin = panel.level != .floating; panel.level = pin ? .floating : .normal
-        pinItem.state = pin ? .on : .off; UserDefaults.standard.set(pin, forKey: "pinned")
+        UserDefaults.standard.set(pin, forKey: "pinned")
     }
     @objc func openDashboard() { NSWorkspace.shared.open(store.endpoint) }
     @objc func quit() { NSApp.terminate(nil) }
+    @objc func editAppearance() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Widget appearance"
+        alert.informativeText = "Use this appearance for Orbit Panel and the desktop widget."
+        let draft = PanelDraft()
+        let controls = NSHostingView(rootView: PanelAppearance(draft: draft, storeEntry: store.entry))
+        controls.frame.size = controls.fittingSize
+        alert.accessoryView = controls
+        alert.addButton(withTitle: "Apply")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard draft.appearance.save() else {
+            let error = NSAlert()
+            error.messageText = "Could not save appearance."
+            error.runModal()
+            return
+        }
+        store.appearance = draft.appearance
+        WidgetCenter.shared.reloadTimelines(ofKind: "OrbitSession")
+    }
     @objc func connection() {
+        guard !store.busy else { return }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert(); alert.messageText = "Orbit connection"
         alert.informativeText = "Enter your Orbit base URL and inference service ID. Remote servers require HTTPS; localhost also supports HTTP. The ID must match your Orbit configuration."
@@ -304,7 +358,7 @@ final class WidgetPanel: NSPanel {
     }
 }
 
-#if !ORBIT_TESTING
+#if !ORBIT_TESTING && !ORBIT_DESKTOP
 @main struct OrbitEntry {
     @MainActor static func main() {
         let app = NSApplication.shared

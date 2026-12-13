@@ -195,6 +195,7 @@ body, .app-shell.console.session-console, .session-console .orbit-chat, .evaluat
   font: 400 var(--reading-size)/1.55 var(--reading-font); overflow-wrap: anywhere;
 }
 .appearance-footer { color: var(--muted); font-size: 12px; }
+.appearance-footer a { display: block; color: var(--session-accent); margin-top: 5px; text-decoration: underline; text-underline-offset: 3px; }
 :is(.session-console,.local-setup) .appearance-footer button { font-size: 12px; flex-shrink: 0; border: 0; padding: 6px; }
 @media(min-width:1000px) {
   .appearance-settings .appearance-controls { grid-template-columns: 1fr 1fr; column-gap: 40px; }

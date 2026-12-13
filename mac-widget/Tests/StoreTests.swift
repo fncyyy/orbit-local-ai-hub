@@ -21,10 +21,20 @@ import Foundation
         precondition(store.endpoint == url && store.serviceID == "fixture-inference", "Preserve an existing panel's configured connection")
         await store.refresh()
         precondition(store.connected && store.canControl && store.processRunning)
-        precondition(store.modelName == "Fixture model")
+        precondition(store.entry.model == "Fixture model")
         precondition(store.runtime?.context.available == 54213 && store.prompt?.rate == 3000)
+        store.dashboard?.services[1].activeInference = false
+        precondition(!store.canControl && store.entry.generation == nil && !store.entry.canControl)
+        store.dashboard?.services[1].activeInference = true
+        store.dashboard?.runtime?.throughput.stale = true
+        precondition(store.entry.retained && store.entry.generation == 45.4)
+        store.dashboard?.runtime?.sleeping = true
+        precondition(store.entry.note == "Model sleeping" && store.entry.prompt == nil && store.entry.generation == nil)
+        store.dashboard?.runtime?.sleeping = false
         store.control("restart")
         precondition(store.busy)
+        store.changeEndpoint(URL(string: "http://127.0.0.1:1")!)
+        precondition(store.endpoint == url, "A pending action must stay with its original connection")
         store.control("stop") // A second click during a pending operation must be ignored.
         try await waitForAction(store)
         precondition(store.message == "Wait for active inference work to finish")
@@ -34,7 +44,10 @@ import Foundation
         precondition(store.message == "Restart requested")
         store.control("stop")
         try await waitForAction(store)
-        precondition(!store.processRunning && store.runtime == nil)
+        precondition(!store.processRunning && store.runtime == nil && store.entry.model == "Orbit")
+        precondition(!store.canControl && store.prompt == nil)
+        store.control("restart")
+        precondition(!store.busy)
         let (data, _) = try await URLSession.shared.data(from: url.appendingPathComponent("actions"))
         let actions = try JSONDecoder().decode([String].self, from: data)
         precondition(actions == ["restart", "restart", "stop"], "Requests must use the correct actions without duplicate clicks")

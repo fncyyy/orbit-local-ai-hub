@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -12,7 +12,15 @@ const env = { HOME: home, PATH: "/usr/bin:/bin", XDG_DATA_HOME: home, XDG_CONFIG
 try {
   if (mac) {
     execFileSync("ditto", ["-x", "-k", resolve(`out/desktop/Orbit-macOS-${process.arch}.zip`), home]);
-    execFileSync("codesign", ["--verify", "--strict", "--deep", join(home, "Orbit.app")]);
+    const app = join(home, "Orbit.app");
+    execFileSync("codesign", ["--verify", "--strict", "--deep", app]);
+    const plugin = join(app, "Contents/PlugIns/Orbit Session.appex");
+    await access(join(plugin, "Contents/MacOS/OrbitSession"));
+    await assert.rejects(access(join(app, "Contents/Helpers")), { code: "ENOENT" });
+    const field = (bundle, key) => execFileSync("plutil", ["-extract", key, "raw", join(bundle, "Contents/Info.plist")], { encoding: "utf8" }).trim();
+    assert.equal(field(plugin, "CFBundleIdentifier"), field(app, "CFBundleIdentifier") + ".session");
+    assert.equal(field(plugin, "CFBundleVersion"), field(app, "CFBundleVersion"));
+    assert.equal(field(app, "CFBundleURLTypes.0.CFBundleURLSchemes.0"), "orbit-desktop");
   }
   const node = mac ? join(home, "Orbit.app/Contents/MacOS/node") : "/opt/orbit/node";
   const script = mac ? join(home, "Orbit.app/Contents/Resources/scripts/desktop/launch.mjs") : "/opt/orbit/scripts/desktop/launch.mjs";

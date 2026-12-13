@@ -670,10 +670,10 @@ function loopbackHealthUrl(value) {
   return url.toString();
 }
 
-function appendLog(id, stream, chunk) {
+function appendLog(id, stream, chunk, pid) {
   const entries = logBuffers.get(id) ?? [];
   const lines = String(chunk).split(/\r?\n/).filter(Boolean);
-  for (const line of lines) entries.push({ at: new Date().toISOString(), stream, message: line.slice(0, 4000) });
+  for (const line of lines) entries.push({ at: new Date().toISOString(), stream, pid, message: line.slice(0, 4000) });
   if (entries.length > 600) entries.splice(0, entries.length - 600);
   logBuffers.set(id, entries);
 }
@@ -1169,8 +1169,8 @@ async function startService(service) {
   const tracked = { child, startedAt: new Date().toISOString() };
   processes.set(service.id, tracked);
   appendLog(service.id, "orbit", `Starting ${service.name}`);
-  child.stdout.on("data", (chunk) => appendLog(service.id, "stdout", chunk));
-  child.stderr.on("data", (chunk) => appendLog(service.id, "stderr", chunk));
+  child.stdout.on("data", (chunk) => appendLog(service.id, "stdout", chunk, child.pid));
+  child.stderr.on("data", (chunk) => appendLog(service.id, "stderr", chunk, child.pid));
   child.on("error", (error) => appendLog(service.id, "orbit", error.message));
   child.on("exit", (code, signal) => appendLog(service.id, "orbit", `Process exited code=${code ?? "null"} signal=${signal ?? "none"}`));
   await delay(service.launch.startupDelayMs ?? 350);

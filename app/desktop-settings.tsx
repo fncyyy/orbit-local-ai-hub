@@ -83,10 +83,10 @@ export function DesktopSettings({ serviceId = "llama-cpp" }: { serviceId?: strin
       <section id="desktop" className="settings-block" tabIndex={-1}>
         <header>
           <div>
-            <h3>Mac companion</h3>
-            <p>Open Orbit Widgets on this Mac, then review and save the connection.</p>
+            <h3>Mac widget</h3>
+            <p>Open Widget Settings in Orbit on this Mac, then review and save the connection.</p>
           </div>
-          <a href={`orbit-widget://connect?${params}`}>Pair Mac widget</a>
+          <a href={`orbit-desktop://connect?${params}`}>Pair Mac widget</a>
         </header>
       </section>
     );

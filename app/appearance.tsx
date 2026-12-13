@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Monitor, Moon, Palette, RotateCcw, Sun, X } from "lucide-react";
-import { appearanceOptions, defaultAppearance, setAppearance } from "./theme.mjs";
+import { appearanceOptions, defaultAppearance, setAppearance, widgetAppearanceURL } from "./theme.mjs";
 import { ChatArt } from "./chat-art";
 
 function subscribe(update: () => void) {
@@ -34,6 +34,8 @@ const label = (name: string) => labels[name] || name[0].toUpperCase() + name.sli
 export function AppearanceControls() {
   const prefs = useAppearance();
   const [temporary, setTemporary] = useState(false);
+  const [mac, setMac] = useState(false);
+  useEffect(() => setMac(navigator.platform.startsWith("Mac") && navigator.maxTouchPoints < 2), []);
   const change = (patch: Record<string, string>) => setTemporary(!setAppearance(patch));
   const select = (key: "font" | "textSize" | "width", title: string) => (
     <label>
@@ -115,7 +117,10 @@ export function AppearanceControls() {
       </div>
       <div className="appearance-example">This is how your messages will look.</div>
       <div className="appearance-footer">
-        <span role="status">{temporary ? "Storage unavailable. Changes last for this visit." : "Saved in this browser"}</span>
+        <div>
+          <span role="status">{temporary ? "Storage unavailable. Changes last for this visit." : "Saved in this browser"}</span>
+          {mac && <a href={widgetAppearanceURL(prefs)}>Preview on Mac widget</a>}
+        </div>
         <button type="button" onClick={() => change(defaultAppearance)}>
           <RotateCcw size={14} />
           Reset defaults

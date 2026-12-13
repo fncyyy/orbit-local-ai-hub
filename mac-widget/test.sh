@@ -8,8 +8,8 @@ if ! command -v node >/dev/null; then
 fi
 xcrun swiftc "${orbit_swift_flags[@]}" Sources/Telemetry.swift Tests/TelemetryTests.swift -o build/telemetry-tests
 build/telemetry-tests
-xcrun swiftc "${orbit_swift_flags[@]}" -D ORBIT_TESTING Sources/Telemetry.swift Sources/OrbitPanel.swift Tests/StoreTests.swift -o build/store-tests -framework AppKit -framework SwiftUI
-xcrun swiftc "${orbit_swift_flags[@]}" -D ORBIT_TESTING Sources/Telemetry.swift Native/Session.swift Native/Host.swift Tests/NativeTests.swift -o build/native-tests -framework AppKit -framework SwiftUI -framework WidgetKit
+xcrun swiftc "${orbit_swift_flags[@]}" -D ORBIT_TESTING Sources/Telemetry.swift Sources/SessionFace.swift Sources/AppearanceControls.swift Sources/OrbitPanel.swift Tests/StoreTests.swift -o build/store-tests -framework AppKit -framework SwiftUI
+xcrun swiftc "${orbit_swift_flags[@]}" -D ORBIT_TESTING Sources/Telemetry.swift Sources/SessionFace.swift Native/Session.swift Sources/AppearanceControls.swift Native/Host.swift Tests/NativeTests.swift -o build/native-tests -framework AppKit -framework SwiftUI -framework WidgetKit
 xcrun swiftc "${orbit_swift_flags[@]}" Sources/Telemetry.swift Tests/PreferencesProbe.swift -o build/preferences-writer
 
 fixture_ready="$(mktemp "$PWD/build/widget-fixture.XXXXXX")"

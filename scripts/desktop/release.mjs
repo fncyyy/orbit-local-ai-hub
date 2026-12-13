@@ -46,13 +46,8 @@ export function macInstaller({ app, bin, staging, version, arch, run }) {
     if (entitlements) flags.push("--entitlements", resolve(entitlements));
     run("codesign", ["--force", "--sign", identity || "-", ...flags, path]);
   };
-  if (identity) {
-    sign(join(bin, "node"), "scripts/desktop/Node.entitlements");
-    const helpers = join(app, "Contents/Helpers");
-    sign(join(helpers, "Orbit Widgets.app/Contents/PlugIns/Orbit Session.appex"), "mac-widget/Native/Widget.entitlements");
-    sign(join(helpers, "Orbit Widgets.app"));
-    sign(join(helpers, "Orbit Panel.app"));
-  }
+  if (identity) sign(join(bin, "node"), "scripts/desktop/Node.entitlements");
+  sign(join(app, "Contents/PlugIns/Orbit Session.appex"), "mac-widget/Native/Widget.entitlements");
   sign(app);
   run("codesign", ["--verify", "--deep", "--strict", app]);
   const staple = (file, submission = file) => {
